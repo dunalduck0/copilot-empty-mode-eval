@@ -68,7 +68,7 @@ In `docs/verification.md`, make a table mapping each architecture rule and contr
 | Rule / contract | Positive case | Negative case | Command | Expected result |
 |---|---|---|---|---|
 
-Use exact commands and observable results. If a command or fixture does not exist yet, label it **planned** and link it to the milestone that creates it; never claim it was run. Verification must show both that valid structure is accepted and representative violations are rejected, with the expected diagnostic.
+Use exact commands and observable results. Treat this file as a stable verification specification: do not add a mutable run-status header or mark checks as planned, not run, passed, or failed. Record execution status and evidence only in the plan's `Progress` log. Verification must show both that valid structure is accepted and representative violations are rejected, with the expected diagnostic.
 
 ### 6. Review and hand off
 
