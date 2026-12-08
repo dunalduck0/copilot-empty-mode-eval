@@ -1,0 +1,13 @@
+[project]
+name = "empty-mode-eval"
+version = "0.1.0"
+description = "Compare direct Azure Responses and Copilot SDK empty-mode behavior"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+empty-mode-eval = "empty_mode_eval.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
