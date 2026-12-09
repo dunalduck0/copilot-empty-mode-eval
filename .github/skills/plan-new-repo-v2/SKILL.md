@@ -40,7 +40,7 @@ Keep `AGENTS.md` a short map to these documents. `ARCHITECTURE.md` briefly names
 In `docs/design-docs/design.md`, state the initial product scope and show:
 
 - A proposed directory tree with each domain/component's responsibility.
-- A Mermaid diagram of components and allowed dependency direction.
+- A Mermaid diagram of components and allowed dependency direction. Every node in the Mermaid component diagram must use the **exact component name** from the Components table (no informal prose aliases or external non-component nodes), and every arrow in the diagram must match the `Callers (allowed importers)` column 1-to-1.
 - The data flow for the first user-visible path.
 - The invariants that matter: permitted and forbidden dependencies, boundary parsing, and allowed entry points for cross-cutting concerns.
 
@@ -48,7 +48,12 @@ Choose layers and boundaries for the actual product; the example in the source a
 
 ### 3. Define component contracts
 
-For each boundary in `docs/design-docs/design.md`, identify its owner, callers, public interface, inputs, outputs, errors, and data/schema shape. Specify only cross-boundary behavior and types; leave private helpers and internal control flow to implementation. State which dependencies are allowed and which are not.
+In `docs/design-docs/design.md`, define all component boundaries in a **single unified Components and contracts table** with columns:
+
+| Contract ID | Component | Owning file / path | Callers (allowed importers) | Public interface, inputs/outputs, and error behavior |
+|---|---|---|---|---|
+
+Every `C-XX` contract ID must be anchored directly to its component and owning file path in this unified table. Do not create a separate detached contract-ID table (`C-01`..`C-05`) disconnected from the Components table. Specify only cross-boundary behavior, inputs, outputs, errors, and data/schema shape; leave private helpers and internal control flow to implementation. State which dependencies are allowed and which are not. Every node in the Mermaid component diagram must use the **exact component name** from this Components table (no informal prose aliases or external non-component nodes), and every arrow in the diagram must match the `Callers (allowed importers)` column 1-to-1.
 
 ### 4. Plan executable enforcement
 
@@ -63,7 +68,7 @@ For every invariant, name the concrete check that will enforce it. Include both 
 
 ### 5. Specify actionable verification
 
-In `docs/verification.md`, make a table mapping each architecture rule and contract to:
+In `docs/verification.md`, make a table mapping each architecture rule and `C-XX` contract ID from the single unified Components and contracts table in `docs/design-docs/design.md` (with columns `| Contract ID | Component | Owning file / path | Callers (allowed importers) | Public interface, inputs/outputs, and error behavior |` so every `C-XX` contract ID is anchored directly to its component and owning file path; never create or reference a separate detached contract-ID table `C-01`..`C-05` disconnected from the Components table) to:
 
 | Rule / contract | Positive case | Negative case | Command | Expected result |
 |---|---|---|---|---|
@@ -72,7 +77,12 @@ Use exact commands and observable results. Treat this file as a stable verificat
 
 ### 6. Review and hand off
 
-Check that every dependency rule and contract in `docs/design-docs/design.md` maps to an implementation milestone and to positive and negative verification in `docs/verification.md`. Confirm the diagram matches the written boundaries, milestone order is executable, and no proposed check is described as already enforced.
+Check that:
+
+- `docs/design-docs/design.md` uses a **single unified Components and contracts table** with columns `| Contract ID | Component | Owning file / path | Callers (allowed importers) | Public interface, inputs/outputs, and error behavior |` where every `C-XX` contract ID is anchored directly to its component and owning file path, and does not contain a separate detached contract-ID table (`C-01`..`C-05`) disconnected from the Components table.
+- Every node in the Mermaid component diagram uses the **exact component name** from the Components table (no informal prose aliases or external non-component nodes), and every arrow in the diagram matches the `Callers (allowed importers)` column 1-to-1.
+- Every dependency rule and `C-XX` contract in `docs/design-docs/design.md` maps to an implementation milestone and to positive and negative verification in `docs/verification.md`.
+- Milestone order is executable, and no proposed check is described as already enforced.
 
 Give the user a compact handoff:
 
