@@ -1,14 +1,13 @@
 # Closing the plan
 
-For the integration task, or the single task of a lightweight plan. Section 1 of `SKILL.md` gives the order of these steps relative to S1–S10.
+For the final milestone (`M-0X`) of a `plan-new-repo-v2` plan, an integration task, or the single task of a lightweight plan. Section 1 of `SKILL.md` gives the order of these steps relative to S1–S10.
 
-When closing, you may also change: the plan's Outcome, Status, and location; the `Plan:` line of the spec and design doc; the spec's row in `docs/product-specs/index.md`; `docs/QUALITY_SCORE.md`; regenerated files under `docs/generated/`.
+When closing, you may also update `docs/exec-plans/active/plan.md` (`Status` and `Progress log`) and `docs/design-docs/design.md` (`Status`, when all milestones and verification gates are implemented and passing).
 
-1. Every other task has a `DONE` line on the base branch. A `BLOCKER:` is open until a later `PLANNER RESOLVED` line cites it. Any open blocker: stop and report.
-2. Wire the shared files exactly as the plan specifies.
-3. In a fresh environment: install, then the gate command passes.
-4. Boot the app in isolation (when the plan gives a run command); exercise **every** AC end to end; measure every NF; save the evidence.
-5. Regenerate generated docs with the repo's docs command, if it has one. Confirm that every command in `AGENTS.md` works as written. The doc lint passes, if the repo has one.
-6. Update `docs/QUALITY_SCORE.md` for the areas the plan touched.
-7. Write the plan's Outcome (what shipped, evidence, follow-up `TD-###`); set Status: completed; move the plan to `docs/exec-plans/completed/`; update the `Plan:` line in the spec and design doc, and the spec's row in `docs/product-specs/index.md`.
-8. If the base branch is not the default branch, open a pull request only when explicitly authorized; otherwise report that as a remaining action. A pull request is not merge approval. Any merge requires human review and explicit approval of the exact revision, plus authorization, passing required checks, and platform permission. If `AGENTS.md` allows agents to merge into the default branch, the planner may do so only after those conditions are met. Otherwise stop: that merge is a human-only step.
+1. Every prior milestone (`M-01`, `M-02`, ...) or task (`T-01`, ...) has a `DONE` line in `docs/exec-plans/active/plan.md`. A `BLOCKER:` is open until a later `PLANNER RESOLVED` line cites it. Any open blocker: stop and report.
+2. Wire the composition root / CLI / CI files owned by the final milestone exactly as `docs/design-docs/design.md` and `docs/exec-plans/active/plan.md` specify.
+3. Run the full offline repository gate defined in `docs/exec-plans/active/plan.md` (`Verification gate`) and `docs/verification.md` (`Offline repository gate`), including `tools/architecture_lint.py`, `pytest tests/architecture -q`, `pytest tests/unit -q`, `ruff`, `pyright`, package build (`uv build`), and the CLI gate command (for example `uv run <pkg> check`).
+4. Verify that every `A-XX` architecture rule and `C-XX` component contract row in `docs/verification.md` has passing positive and negative checks. Do not run opt-in `--live` network calls unless the user explicitly requested them after all offline checks pass.
+5. Confirm that every command in `AGENTS.md`, `ARCHITECTURE.md`, and `docs/verification.md` works as written.
+6. Record the final milestone's `DONE` entry and overall verification summary in the `Progress log` of `docs/exec-plans/active/plan.md`, and update the plan's `Status` to `completed` once all milestones pass.
+7. Do not push, open a pull request, or merge without explicit user authorization. A pull request is not merge approval. Any merge requires human review and explicit approval of the exact revision, plus authorization, passing required checks, and platform permission.
