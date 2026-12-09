@@ -1,71 +1,65 @@
-# Implementation plan: Copilot SDK empty-mode evaluation
+# Implementation plan: Copilot SDK empty-mode 1-round evaluation
 
-Owner: Mei (@dunalduck0)   Created: 2026-12-07   Status: approved; implementation active
+Owner: Mei (@dunalduck0)   Created: 2026-12-07   Updated: 2026-12-09   Status: draft (awaiting user approval)
 
 ## Goal
 
-Build a Python 3.12+ CLI and importable package that compares the direct Azure Foundry Responses path with Copilot SDK `mode="empty"` against the same locally configured deployment. Measure single-call behavior, API compatibility, deterministic tool loops, input/output/cached-token usage, latency, and answer discrepancy without assuming the SDK supports any unverified capability.
+Build a five-component Python 3.12+ CLI and importable package (`contracts`, `config`, `providers.direct_responses`, `providers.copilot_empty`, `cli`) that compares **one round of a direct Azure LLM deployment API call** (`OpenAI` Responses API + `DefaultAzureCredential` with scope `https://ai.azure.com/.default`) against **one round of Microsoft Copilot SDK configured with `mode="empty"` on Copilot's built-in endpoint** (no BYOK LLM endpoint). Enforce model parity (`EMPTY_MODE_EVAL_AZURE_DEPLOYMENT == EMPTY_MODE_EVAL_COPILOT_MODEL`), reasoning-effort parity (`EMPTY_MODE_EVAL_REASONING_EFFORT`), and Copilot SDK context-tier selection (`EMPTY_MODE_EVAL_CONTEXT_TIER`, noting Direct Azure Responses has a deployment-fixed context window), and print side-by-side `response_text`, `elapsed_ms`, and actual consumed `TokenUsage` (`input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`) to stdout for human relevance judgment.
 
 ## Execution policy
 
-- Use `uv`; allow developers to set `UV_DEFAULT_INDEX` locally. Never commit the index URL, credentials, Azure endpoint, or deployment value.
-- Use the current worktree-assigned branch `dunalduck0-install-repository-skills`; execute milestones serially on this shared branch, in ID order. Do not create task branches or treat local `STARTED` entries as atomic claims.
-- Implementation requires explicit user approval of this draft. Local commits are permitted only after approval and required checks. Pushes, pull requests, and merges require separate explicit authorization; any merge requires human review and approval of its exact revision.
-- Verify `implement-plan` is available in the implementation environment before starting. Its repository-local file exists, but availability in a future implementation environment is not yet verified.
+- Use Python 3.12+ and `uv`; allow developers to set `UV_DEFAULT_INDEX` locally. Never commit the index URL, credentials, Azure endpoint, or deployment value.
+- Use the current worktree-assigned branch and execute milestones serially (`M-01` through `M-05`) in ID order. Do not create or switch branches.
+- This plan is a draft. Do not start implementation until the user explicitly approves it. Pushes, pull requests, and merges require separate explicit authorization; any merge requires human review and approval of its exact revision.
+- Live network or SDK calls are never run by unit tests, architecture tests, or CI, and require explicit user opt-in via `--live` after all offline checks pass.
 
 ## Milestones
 
-### M-01: Scaffold the typed Python package and CLI
+### M-01: Scaffold package, `contracts` (`C-01`), and `config` (`C-02`, `A-03`, `A-04`, `A-05`)
 
-- **Depends on:** none; plan approval required.
-- **Owns:** `pyproject.toml`, `uv.lock`, `.gitignore`, `src/empty_mode_eval/__init__.py`, `src/empty_mode_eval/__main__.py`, `src/empty_mode_eval/cli.py`, `src/empty_mode_eval/contracts.py`, `src/empty_mode_eval/config.py`.
-- **Work:** Establish Python 3.12+, `uv`, the package entry point, typed config and C-02, and the planned commands `validate-config`, `compare`, and `report`. Confirm the chosen Copilot SDK distribution/version from package metadata; `microsoft-copilot-sdk==2.0.9` is a prior research candidate, not an assumption that its required APIs work. Ignore `run-data/`.
-- **Done when:** `uv sync --locked`, `uv build`, package import, CLI help, and configuration parser tests pass. Missing configuration errors do not reveal values. The lockfile contains no private index URL or credentials.
+- **Depends on:** none; explicit user approval of this plan required before starting.
+- **Owns:** `pyproject.toml`, `uv.lock`, `.gitignore`, `src/empty_mode_eval/__init__.py`, `src/empty_mode_eval/contracts.py`, `src/empty_mode_eval/config.py`, `tests/unit/test_contracts.py`, `tests/unit/test_config.py`.
+- **Work:** Initialize the Python 3.12+ `uv` project and package metadata without committing any private `UV_DEFAULT_INDEX` URL or credentials. Implement `C-01` in `src/empty_mode_eval/contracts.py` (`ReasoningEffort`, `ContextTier`, frozen `ExecutionRequest`, frozen consumed-only `TokenUsage` with `input_tokens`, `output_tokens`, `cached_tokens`, and `reasoning_tokens`, frozen `ExecutionResult`, `ProviderError`, and `Provider` protocol). Implement `C-02` in `src/empty_mode_eval/config.py` (`ConfigurationError`, frozen `RuntimeConfig` with `repr=False` on `azure_base_url` and `azure_deployment`, and `load_config()` enforcing required `EMPTY_MODE_EVAL_AZURE_BASE_URL`, `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT`, `EMPTY_MODE_EVAL_COPILOT_MODEL`, `azure_deployment == copilot_model`, `EMPTY_MODE_EVAL_REASONING_EFFORT`, `EMPTY_MODE_EVAL_CONTEXT_TIER`, and positive finite `EMPTY_MODE_EVAL_TIMEOUT_SECONDS`). Add positive and negative unit tests covering `C-01`, `C-02`, `A-03` (parity validation), `A-04` (consumed-only `TokenUsage` validation and `None` preservation), and `A-05` (redaction in errors and `repr`).
+- **Done when:** `uv sync --locked`, `uv build`, and `uv run pytest tests/unit/test_contracts.py tests/unit/test_config.py -q` pass all positive and negative cases, and `uv.lock` contains no private index URL or credentials.
 
-### M-02: Implement direct and empty-mode provider adapters
+### M-02: Implement 1-round `providers.direct_responses` (`C-03`) and `providers.copilot_empty` (`C-04`) adapters
 
 - **Depends on:** M-01.
-- **Owns:** `src/empty_mode_eval/providers/direct_responses.py`, `src/empty_mode_eval/providers/copilot_empty.py`, adapter unit tests.
-- **Work:** Implement C-01 and C-03 in the direct `OpenAI` Responses adapter using `DefaultAzureCredential` and scope `https://ai.azure.com/.default`. Inspect the installed Copilot SDK's documented Python API and implement `mode="empty"` only through supported configuration. Pass the same locally configured target to both. Keep vendor imports inside their adapter; record unsupported configuration as a capability result, not a fallback.
-- **Done when:** mocked adapter tests verify request mapping, typed response parsing, null-safe optional usage, and sanitized failures. No live Azure request is made by unit tests. The SDK's actual empty-mode configuration and deployment support are documented from inspected package/API evidence.
+- **Owns:** `src/empty_mode_eval/providers/__init__.py`, `src/empty_mode_eval/providers/direct_responses.py`, `src/empty_mode_eval/providers/copilot_empty.py`, `tests/unit/test_direct_responses.py`, `tests/unit/test_copilot_empty.py`.
+- **Work:** Implement `C-03` (`DirectResponsesProvider` using `OpenAI` Responses API `client.responses.create` + `DefaultAzureCredential` with scope `https://ai.azure.com/.default`, passing `model=config.azure_deployment`, `input=request.prompt`, `instructions=request.system_prompt`, and `reasoning={"effort": request.reasoning_effort}` without any context-length parameter because Direct Azure Responses uses a deployment-fixed context window). Implement `C-04` (`CopilotEmptyProvider` using Microsoft Copilot SDK `mode="empty"` on Copilot's built-in endpoint with `github.use_logged_in_user=True`, `github.capi.enabled=True`, **no** `inference.providers` BYOK configuration, empty `ToolSet()` with `0` tools, `system_message={"mode": "replace", ...}`, `model=config.copilot_model`, `reasoning_effort=request.reasoning_effort`, and `context_tier=request.context_tier`). Measure `elapsed_ms` via `time.perf_counter()`, parse consumed `TokenUsage` (`input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`) keeping absent fields as `None`, and sanitize `ProviderError` messages so endpoint, deployment, and token values never leak.
+- **Done when:** Offline mocked unit tests (`uv run pytest tests/unit/test_direct_responses.py tests/unit/test_copilot_empty.py -q`) pass positive and negative cases for `C-03`, `C-04`, `A-03`, `A-04`, and `A-05` with zero live network or SDK calls.
 
-### M-03: Add deterministic scenarios, paired evaluation, and local records
+### M-03: Implement `cli` composition root and side-by-side stdout comparison (`C-05`)
 
 - **Depends on:** M-02.
-- **Owns:** `src/empty_mode_eval/evaluation/`, `src/empty_mode_eval/artifacts/`, scenario and comparison tests.
-- **Work:** Implement C-04 and C-05. Add S-001 through S-005 from `docs/design-docs/design.md`; run matched pairs and repetitions; capture per-call and total wall time, `model_call_count`, `tool_execution_count`, available input/output/cached tokens, exact/normalized text match, sequence similarity, and first difference. Persist sanitized JSONL and summaries only under ignored `run-data/`. Do not invent dollar cost or similarity thresholds.
-- **Done when:** offline tests exercise text, structured output, one tool, and a multi-step tool loop with deterministic local fixtures; absent cached-token usage is null; output contains no endpoint, deployment, or credentials.
+- **Owns:** `src/empty_mode_eval/cli.py`, `src/empty_mode_eval/__main__.py`, `tests/unit/test_cli.py`.
+- **Work:** Implement `C-05` (`build_parser()` and `main()`) supporting `validate-config`, `compare [--prompt TEXT] [--system-prompt TEXT] [--repetitions N] [--live]`, and `check`. Require `--live` before constructing or calling live providers in `compare`, validate `--repetitions >= 1` and non-blank prompt, invoke `DirectResponsesProvider` and `CopilotEmptyProvider` sequentially for each repetition, and print side-by-side `response_text`, `elapsed_ms`, and consumed `TokenUsage` (`input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`) to stdout for human relevance review.
+- **Done when:** `uv run pytest tests/unit/test_cli.py -q` passes positive and negative CLI tests (including `validate-config`, rejection of `compare` without `--live`, invalid repetitions or blank prompt, redacted error handling, and side-by-side stdout output with injected fake providers).
 
-### M-04: Enforce architecture structure mechanically
+### M-04: Implement architecture linter and structural tests (`A-01`, `A-02`)
 
-- **Depends on:** M-01 through M-03.
-- **Owns:** `tools/architecture_lint.py`, `tests/architecture/`, `tests/fixtures/architecture/valid/`, `tests/fixtures/architecture/invalid/`.
-- **Work:** Implement static architecture checks for A-01 and A-02 in `docs/design-docs/design.md`; M-02 owns the focused tests for A-03; M-03 owns the focused tests for A-04 and A-05. Use a valid dependency fixture that passes and separate invalid fixtures for reverse-layer imports and adapter-to-adapter/vendor leakage. Diagnostics name the rule, file/location, and remediation.
-- **Done when:** A-01 and A-02 each have a passing positive case and a failing negative case; focused command `uv run pytest tests/architecture -q` passes its suite, including assertions that invalid fixtures are rejected with the expected rule. A-03, A-04, and A-05 each have positive and negative unit cases in their owning milestones.
+- **Depends on:** M-03.
+- **Owns:** `tools/architecture_lint.py`, `tests/architecture/test_architecture.py`, `tests/fixtures/architecture/valid/`, `tests/fixtures/architecture/invalid/`.
+- **Work:** Implement an AST-based static architecture linter in `tools/architecture_lint.py` enforcing `A-01` (exact 5-component dependency graph matching the unified table in `docs/design-docs/design.md` and forbidding undeclared components/modules under `src/empty_mode_eval/`) and `A-02` (provider mutual isolation and confinement of `openai`/`azure.identity` imports to `providers/direct_responses.py` and Copilot SDK imports to `providers/copilot_empty.py`). Create a valid fixture tree under `tests/fixtures/architecture/valid/` that passes and separate invalid fixture trees under `tests/fixtures/architecture/invalid/` (reverse-layer import, adapter-to-adapter import, vendor SDK import outside its owning adapter, and undeclared component package) that fail with diagnostics naming the rule ID (`A-01` or `A-02`), file/line location, and remediation.
+- **Done when:** `uv run python tools/architecture_lint.py` and `uv run pytest tests/architecture -q` pass, verifying both the production package and positive/negative fixture cases.
 
-### M-05: Wire offline checks into the repository gate
+### M-05: Wire repository gate (`empty-mode-eval check`) and CI workflow
 
-- **Depends on:** M-01 through M-04.
-- **Owns:** `pyproject.toml`, `tests/`, `.github/workflows/ci.yml`.
-- **Work:** Define `uv run empty-mode-eval check` to run formatting/lint, type checking, unit tests, architecture tests, and build; invoke it in CI. Keep all checks offline and credential-free.
-- **Done when:** the full gate passes locally and in CI without Azure configuration; CI's negative-fixture assertions demonstrate that forbidden architecture fails the gate.
-
-### M-06: Run explicitly opted-in live comparison and close evidence
-
-- **Depends on:** M-05; explicit user request for live Azure calls and local credentials.
-- **Owns:** `docs/verification.md`, local ignored `run-data/evidence/`.
-- **Work:** After all offline checks pass, run one explicitly requested smoke comparison with `--live --repetitions 1`; use the same private target config and deterministic smoke scenario. Do not schedule or broaden live calls.
-- **Done when:** sanitized evidence shows both adapter outcomes, compatibility fields, latency, available token categories, tool counts where relevant, and discrepancy diagnostics. Unsupported or unavailable SDK capabilities and provider telemetry gaps are reported as such. No sensitive target values appear in evidence.
+- **Depends on:** M-04.
+- **Owns:** `pyproject.toml`, `src/empty_mode_eval/cli.py`, `.github/workflows/ci.yml`, `tests/unit/test_cli.py`.
+- **Work:** Wire `uv run empty-mode-eval check` to run `ruff format --check .`, `ruff check .`, `pyright`, `python tools/architecture_lint.py`, `pytest tests/unit -q`, `pytest tests/architecture -q`, and `uv build`, and add `.github/workflows/ci.yml` to execute the offline gate on pull requests and pushes without Azure or Copilot credentials.
+- **Done when:** All planned offline gate commands pass locally and are configured in `.github/workflows/ci.yml`, leaving opt-in live execution gated behind `uv run empty-mode-eval compare --live --repetitions 1` when explicitly requested by the user.
 
 ## Verification gate
 
-All commands below are planned and do not exist yet:
+All commands below are planned for implementation in `M-01` through `M-05` and are not yet implemented:
 
 ```text
 uv sync --locked
 uv run ruff format --check .
 uv run ruff check .
 uv run pyright
+uv run python tools/architecture_lint.py
 uv run pytest tests/unit -q
 uv run pytest tests/architecture -q
 uv run empty-mode-eval check
@@ -74,6 +68,4 @@ uv build
 
 ## Progress log
 
-- 2026-12-08 PLANNER APPROVED — revision fec7607beae9e0ce81c3e97c0b8b2372819f5b67
-- 2026-12-08 M-01 STARTED — dunalduck0-install-repository-skills
-- 2026-12-08 M-01 DONE — gate: pass (M-01 acceptance checks; repository gate planned in M-05) — tests: test_load_config_parses_local_target_without_exposing_values, test_load_config_requires_both_target_values_without_echoing_them, test_load_config_rejects_non_https_endpoint_without_echoing_value, test_load_config_rejects_malformed_or_credential_bearing_endpoint, test_load_config_rejects_blank_deployment_without_echoing_value, test_load_config_rejects_nonpositive_or_nonfinite_timeout — evidence: run-data/evidence/m01-verification.txt — notes: provider runtime is not part of M-01
+- 2026-12-09 PLAN UPDATED IN PLACE — reset milestones to `M-01` through `M-05` for the 5-component 1-round comparison (Direct Azure Responses API vs. Copilot SDK `mode="empty"` built-in endpoint, model/reasoning/context-tier parity, consumed-only `TokenUsage`, and side-by-side stdout output for human relevance review). Status: draft awaiting user approval.

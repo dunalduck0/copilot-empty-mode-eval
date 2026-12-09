@@ -6,13 +6,14 @@ Read these artifacts before implementation:
 1. `ARCHITECTURE.md` — short architecture entry point.
 2. `docs/design-docs/design.md` — component boundaries, contracts, and invariants.
 3. `docs/exec-plans/active/plan.md` — ordered implementation milestones and approval gate.
-4. `docs/verification.md` — planned commands and positive/negative cases.
+4. `docs/verification.md` — verification commands and positive/negative cases.
 
 ## Project constraints
 - Python 3.12+; use `uv` for package, environment, and build management.
 - Developers may set `UV_DEFAULT_INDEX` in their local environment. Never commit the index URL or credentials.
 - Use the current worktree-assigned branch and execute milestones serially. Do not create or switch branches. Pushes, pull requests, and merges need separate explicit authorization; every merge needs human approval of its exact revision.
 - The plan is a draft. Do not implement until the user explicitly approves it.
-- Keep Azure endpoint and deployment configuration local; never persist either value or credentials in logs, JSONL, or committed files.
-- The one-off experiment makes no live Azure call unless explicitly invoked with the documented live option after offline checks pass.
+- Enforce configuration parity across both arms: `EMPTY_MODE_EVAL_AZURE_BASE_URL`, `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT`, `EMPTY_MODE_EVAL_COPILOT_MODEL` (requiring `azure_deployment == copilot_model`), `EMPTY_MODE_EVAL_REASONING_EFFORT`, and `EMPTY_MODE_EVAL_CONTEXT_TIER`.
+- Configure Copilot SDK `mode="empty"` against Copilot's built-in endpoint only (no BYOK LLM endpoint). Keep Azure endpoint, deployment, and credential values local; never echo or persist them in stdout, stderr, logs, errors, or committed files.
+- The comparison CLI makes no live Azure or Copilot SDK call unless explicitly invoked with `--live` after offline checks pass, and prints side-by-side `response_text`, `elapsed_ms`, and consumed `TokenUsage` to stdout for human judgment of relevance.
 - Architecture documentation describes intent only. The architecture linter and structural tests must exist, pass positive and negative cases, and run in the repository gate before the architecture is considered enforced.

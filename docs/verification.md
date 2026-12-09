@@ -1,59 +1,47 @@
 # Verification specification
 
-This document specifies verification commands, positive and negative cases, and observable outcomes. Execution status and evidence belong in the `Progress` log of `docs/exec-plans/active/plan.md`.
+This document specifies verification commands, positive and negative cases, and observable outcomes for the architecture rules (`A-01`..`A-05`) and component contracts (`C-01`..`C-05`) defined in the unified Components and contracts table of `docs/design-docs/design.md`. Execution status and evidence belong only in the `Progress log` of `docs/exec-plans/active/plan.md`.
 
 ## Architecture and contract checks
 
 | Rule / contract | Positive case | Negative case | Command | Expected result |
 |---|---|---|---|---|
-| A-01 dependency direction | `contracts <- providers`; evaluation depends on the provider protocol | Import evaluation from contracts or import a concrete SDK adapter from evaluation | `uv run pytest tests/architecture -q` | Valid fixture passes; invalid fixture fails with A-01 and the offending path |
-| A-02 provider isolation | Direct adapter imports only OpenAI/Azure Identity; SDK adapter imports only Copilot SDK | Direct and SDK adapters import one another, or a vendor SDK appears outside its adapter | `uv run pytest tests/architecture -q` | Valid fixture passes; invalid fixture fails with an A-02 diagnostic |
-| A-03 typed boundaries and usage | Valid Responses/SDK objects parse; absent cached usage remains `null` | Malformed required response/config field is rejected; missing usage is incorrectly coerced to zero | `uv run pytest tests/unit -q` | Valid boundary cases pass; malformed required input raises a typed error; optional usage remains null |
-| A-04 private configuration | Synthetic config produces a sanitized artifact | Fake endpoint, deployment, or token marker is written to JSONL/log output | `uv run pytest tests/unit -q` | Safe artifact passes; secret-marker assertion fails if any sensitive value is persisted |
-| A-05 tool contract | S-004 and S-005 return deterministic tool events/results for both adapters | Unknown tool or malformed arguments are silently accepted or omitted from counts | `uv run pytest tests/unit -q` | Valid one/multi-step loops pass; invalid input raises a typed error and is counted/reported |
-| C-01 `Provider.execute` | A valid typed request returns a typed result from each adapter | Invalid request is accepted or SDK failure silently falls back to direct API | `uv run pytest tests/unit -q` | Each adapter satisfies the shared contract; invalid input fails explicitly |
-| C-02 `load_config` | Valid private local config parses to `RuntimeConfig` | Missing/invalid required value is accepted or echoed in an error | `uv run pytest tests/unit -q` | Valid config passes; invalid config raises a typed, redacted error |
-| C-03 `TokenUsage` | Input/output counts parse and absent cached count remains `null` | Missing values become zero or malformed counts are accepted | `uv run pytest tests/unit -q` | Valid fields parse; optional fields stay null and malformed data is rejected |
-| C-04 deterministic tool contract | Valid declared tool returns the fixture result and increments counts | Unknown tool or malformed JSON arguments are executed or hidden | `uv run pytest tests/unit -q` | Valid tool loop passes; invalid call fails explicitly and is represented in results |
-| C-05 `EvaluationRecord` / JSONL | Typed paired records serialize to ignored local storage | Sensitive markers or malformed records are persisted | `uv run pytest tests/unit -q` | Records validate and serialize safely; negative marker/shape checks fail |
+| `A-01` component dependency direction | The five components (`contracts`, `config`, `providers.direct_responses`, `providers.copilot_empty`, `cli`) and `tests/fixtures/architecture/valid/` import only allowed targets matching `Callers (allowed importers)` | Invalid fixtures under `tests/fixtures/architecture/invalid/` introduce a reverse-layer import (e.g., `contracts` importing `config` or `config` importing `cli`) or an undeclared subpackage under `src/empty_mode_eval/` | `uv run pytest tests/architecture -q` | Valid tree and valid fixture pass; each invalid fixture fails with diagnostic naming `A-01`, file/line location, and remediation |
+| `A-02` provider and vendor SDK isolation | `providers.direct_responses` imports `openai`/`azure.identity` only; `providers.copilot_empty` imports the Copilot SDK only; neither imports the other | Invalid fixtures under `tests/fixtures/architecture/invalid/` import `providers.copilot_empty` from `providers.direct_responses` (or vice versa) or import `openai`, `azure.identity`, or Copilot SDK modules from `contracts`, `config`, or `cli` | `uv run pytest tests/architecture -q` | Valid tree and valid fixture pass; each invalid fixture fails with diagnostic naming `A-02`, file/line location, and remediation |
+| `A-03` parity and built-in endpoint invariants | `load_config()` accepts matching `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT == EMPTY_MODE_EVAL_COPILOT_MODEL` with valid `EMPTY_MODE_EVAL_REASONING_EFFORT` and `EMPTY_MODE_EVAL_CONTEXT_TIER`; `CopilotEmptyProvider` configures `mode="empty"` on Copilot's built-in endpoint (`github.use_logged_in_user=True`, `github.capi.enabled=True`, empty `ToolSet()`, `system_message={"mode": "replace", ...}`, `context_tier=request.context_tier`) without `inference.providers`; `DirectResponsesProvider` passes no context-length override | `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT != EMPTY_MODE_EVAL_COPILOT_MODEL`, invalid `reasoning_effort`/`context_tier`, or any BYOK `inference.providers` configuration | `uv run pytest tests/unit -q` | Valid parity and built-in endpoint configurations pass; mismatched model names or invalid enum values raise `ConfigurationError`, and adapter tests assert absence of BYOK `inference.providers` and direct-Azure context-length parameters |
+| `A-04` strict consumed-only `TokenUsage` and boundary parsing | Adapter boundary parsers populate `TokenUsage(input_tokens, output_tokens, cached_tokens, reasoning_tokens)` from reported usage and preserve `None` for omitted fields | Omitted token fields coerced to `0`, negative or `bool` token values passed to `TokenUsage`, or malformed required response fields returned by a provider | `uv run pytest tests/unit -q` | Consumed counts and `None` fields round-trip accurately; negative or `bool` counts raise `ValueError` and malformed responses raise `ProviderError` |
+| `A-05` redaction and opt-in `--live` execution | `repr(RuntimeConfig)`, `ConfigurationError`, `ProviderError`, and stdout comparison output omit `EMPTY_MODE_EVAL_AZURE_BASE_URL`, `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT` secret markers, and tokens; `compare --live` runs only when `--live` is passed | Missing/invalid config or provider failure containing a synthetic endpoint URL, deployment secret marker, or bearer token, or invoking `empty-mode-eval compare` without `--live` | `uv run pytest tests/unit -q` | Redaction assertions confirm zero secret markers in `repr`, exception text, and stdout/stderr; `compare` without `--live` exits with code `2` and invokes neither provider |
+| `C-01` `contracts` (`src/empty_mode_eval/contracts.py`) | Valid `ExecutionRequest`, `TokenUsage`, and `ExecutionResult` instances construct immutably and satisfy the `Provider` protocol | Blank `prompt`, blank `provider_name`/`model`, negative or non-finite `elapsed_ms`, or negative/`bool` token counts in `TokenUsage` | `uv run pytest tests/unit/test_contracts.py -q` | Valid dataclasses construct and freeze fields; invalid inputs raise `ValueError` |
+| `C-02` `config` (`src/empty_mode_eval/config.py`) | Complete valid environment map parses into `RuntimeConfig` with `azure_deployment == copilot_model`, valid `reasoning_effort`, valid `context_tier`, and positive finite `timeout_seconds` | Missing required variable, non-HTTPS or credential/query/fragment-bearing `EMPTY_MODE_EVAL_AZURE_BASE_URL`, `azure_deployment != copilot_model`, unsupported `reasoning_effort` or `context_tier`, or non-positive/non-finite timeout | `uv run pytest tests/unit/test_config.py -q` | Valid config returns `RuntimeConfig`; every invalid case raises `ConfigurationError` without echoing raw values |
+| `C-03` `providers.direct_responses` (`src/empty_mode_eval/providers/direct_responses.py`) | Mocked `OpenAI` Responses API + `DefaultAzureCredential` (`https://ai.azure.com/.default`) call maps `ExecutionRequest` (`model`, `input`, `instructions`, `reasoning={"effort": ...}`) to `ExecutionResult` with monotonic `elapsed_ms` and consumed `TokenUsage` | Transport/auth exception, empty/missing response output, or malformed usage payload from the Responses API | `uv run pytest tests/unit/test_direct_responses.py -q` | Valid mocked call returns `ExecutionResult` with no context-length override sent; failures raise sanitized `ProviderError` |
+| `C-04` `providers.copilot_empty` (`src/empty_mode_eval/providers/copilot_empty.py`) | Mocked Copilot SDK `mode="empty"` built-in endpoint session (`github.use_logged_in_user=True`, `github.capi.enabled=True`, no `inference.providers`, empty `ToolSet()`, `system_message={"mode": "replace", ...}`, `model`, `reasoning_effort`, `context_tier`) returns `ExecutionResult` with monotonic `elapsed_ms` and consumed `TokenUsage` | SDK session/auth error, missing assistant response, or malformed usage telemetry | `uv run pytest tests/unit/test_copilot_empty.py -q` | Valid mocked call returns `ExecutionResult` using built-in endpoint config only; failures raise sanitized `ProviderError` without fallback |
+| `C-05` `cli` (`src/empty_mode_eval/cli.py`) | `validate-config` returns `0` on valid config; `compare --live --repetitions 1` calls both providers and prints side-by-side `response_text`, `elapsed_ms`, and `TokenUsage` (`input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`) to stdout; `check` runs the repository verification commands | `compare` without `--live`, `--repetitions 0`, blank `--prompt`, or `ConfigurationError` / `ProviderError` during execution | `uv run pytest tests/unit/test_cli.py -q` | Valid commands return `0` and print expected side-by-side stdout sections; invalid flags or errors exit non-zero with redacted error output |
 
-The structural suite must prove invalid fixtures are rejected; merely running a linter against valid production files is insufficient. Every diagnostic should identify its rule, source location, and remediation.
+The structural suite must prove that invalid fixtures are rejected; running a linter only against valid files is insufficient. Every architecture diagnostic must report the violated rule ID (`A-01` or `A-02`), file/line location, and remediation.
 
-## Evaluation checks
-
-| Scenario | Offline verification | Explicit live verification | Required evidence |
-|---|---|---|---|
-| S-001 single text call | Mocked matched-pair test in `uv run pytest tests/unit -q` | After the offline gate and explicit user request: `uv run empty-mode-eval compare --scenario S-001 --live --repetitions 1` | Both outcomes, request counts, elapsed time, token fields or null, and exact/normalized discrepancy |
-| S-002 multi-message input | Contract tests assert role/order mapping for each adapter | After the offline gate and explicit user request: `uv run empty-mode-eval compare --scenario S-002 --live --repetitions 1` | Supported/unsupported input shape and response status |
-| S-003 structured output | Fake response parsing and capability matrix tests | After the offline gate and explicit user request: `uv run empty-mode-eval compare --scenario S-003 --live --repetitions 1` | Structured-output support, returned shape, and error details |
-| S-004 single tool call | Fake tool result; assert schema, tool count, and final answer | After the offline gate and explicit user request: `uv run empty-mode-eval compare --scenario S-004 --live --repetitions 1` | Tool request/result sequence and execution count |
-| S-005 multi-step tool loop | Fake multi-turn loop; assert deterministic sequence and termination | After the offline gate and explicit user request: `uv run empty-mode-eval compare --scenario S-005 --live --repetitions 1` | Each tool event, model call count, loop wall time, and final discrepancy |
-
-For each paired run, compare identical fixture inputs. Record exact and normalized equality, sequence-similarity value, and first differing position; do not score answer quality or invent a pass threshold. Record input, output, and cached-token counts separately as nullable values. Measure elapsed time with a monotonic clock. Do not infer dollar charges from tokens or time.
-
-## Offline gate
+## Offline repository gate
 
 ```text
 uv sync --locked
 uv run ruff format --check .
 uv run ruff check .
 uv run pyright
+uv run python tools/architecture_lint.py
 uv run pytest tests/unit -q
 uv run pytest tests/architecture -q
 uv run empty-mode-eval check
 uv build
 ```
 
-Expected: all offline checks pass without Azure credentials or network calls to the model. CI must run the same gate and include the negative architecture fixtures.
+Expected: all commands exit `0` offline without Azure credentials, Copilot login state, or network access.
 
-## Live-call safety
+## Opt-in live 1-round comparison
 
-Live comparisons are opt-in only after the offline gate passes and the user explicitly requests a call. Supply endpoint and deployment through private local configuration; authenticate with the local Azure identity using `DefaultAzureCredential` and scope `https://ai.azure.com/.default`. Do not include target values or credentials in command arguments, logs, JSONL, or committed files. Developers may set `UV_DEFAULT_INDEX` locally without tracking its URL or credentials.
-
-Bounded smoke command:
+Live execution is never run automatically and is permitted only after the offline repository gate passes and the user explicitly requests a live comparison. Configure `EMPTY_MODE_EVAL_AZURE_BASE_URL`, `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT`, `EMPTY_MODE_EVAL_COPILOT_MODEL` (matching `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT`), `EMPTY_MODE_EVAL_REASONING_EFFORT`, and `EMPTY_MODE_EVAL_CONTEXT_TIER` in the local environment:
 
 ```text
-uv run empty-mode-eval compare --scenario S-001 --live --repetitions 1
+uv run empty-mode-eval validate-config
+uv run empty-mode-eval compare --live --repetitions 1
 ```
 
-Expected: exactly one paired scenario run; sanitized local evidence under ignored `run-data/evidence/`; no automatic retries or additional scenarios. If the SDK cannot target the configured deployment or does not expose a usage field, report the limitation instead of substituting a provider or a fabricated value.
+Expected: `validate-config` exits `0` without network calls, and `compare --live --repetitions 1` executes exactly one round against `DirectResponsesProvider` and one round against `CopilotEmptyProvider`, printing side-by-side `response_text`, `elapsed_ms`, and consumed `TokenUsage` (`input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`) to stdout for human judgment of output relevance.

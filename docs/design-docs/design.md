@@ -1,131 +1,123 @@
-# Empty-mode Azure evaluation design
+# Empty-mode vs. direct Azure deployment 1-round evaluation design
 
 Owner: Mei (@dunalduck0)   Status: proposed, not implemented
 
 ## Purpose and scope
 
-Determine, without assuming equivalence, whether the Microsoft Copilot SDK configured with `mode="empty"` can use the same Azure Foundry Responses deployment as a direct Python `OpenAI` client authenticated with `DefaultAzureCredential` and scope `https://ai.azure.com/.default`.
+Determine whether the Microsoft Copilot SDK configured with `mode="empty"` using Copilot's **built-in endpoint** (no BYOK LLM endpoint) can replace **one round of a direct Azure LLM deployment API call** (`OpenAI` Responses API authenticated with `DefaultAzureCredential` and scope `https://ai.azure.com/.default`).
 
-The CLI and importable Python package compare:
+The Python 3.12+ CLI and importable package compare two 1-round execution arms:
 
-- Single-call response behavior and request/response API compatibility.
-- Deterministic one-call and multi-step tool loops.
-- Input, output, and cached-token usage when each provider exposes it.
-- Per-call latency and total scenario wall time.
-- Answer discrepancy using exact and normalized equality, sequence similarity, and first-difference location.
+1. **Direct Azure LLM deployment (`providers.direct_responses`):** Calls `client.responses.create(...)` on the `OpenAI` client configured with `EMPTY_MODE_EVAL_AZURE_BASE_URL` and `get_bearer_token_provider(DefaultAzureCredential(), "https://ai.azure.com/.default")`.
+2. **Copilot SDK `mode="empty"` on Copilot's built-in endpoint (`providers.copilot_empty`):** Runs one turn through the Microsoft Copilot SDK with `mode="empty"`, `github.use_logged_in_user=True`, `github.capi.enabled=True`, **no** `inference.providers` BYOK configuration, an empty `ToolSet()` with `0` tools, and `system_message={"mode": "replace", ...}` to eliminate default runtime prompt overhead.
 
-Do not treat matching text as proof of API compatibility or tool-loop equivalence. Do not invent a pass threshold for answer similarity. A dollar cost is reported only if an adapter exposes an authoritative value and unit; elapsed time and token counts are not converted into estimated charges.
+### Required parity across both arms
+
+- **Model name parity (`EMPTY_MODE_EVAL_AZURE_DEPLOYMENT == EMPTY_MODE_EVAL_COPILOT_MODEL`):** Both environment variables are required and `load_config()` enforces exact string equality (for example, `gpt-5.6-luna`) so both arms target the same model identifier.
+- **Reasoning effort parity (`EMPTY_MODE_EVAL_REASONING_EFFORT`):** Required literal (`none | minimal | low | medium | high | xhigh`) passed to both `DirectResponsesProvider` (`reasoning={"effort": ...}`) and `CopilotEmptyProvider` (`reasoning_effort=...`).
+- **Context window parity (`EMPTY_MODE_EVAL_CONTEXT_TIER`):** Required literal (`default | long_context`). **Direct Azure Responses (`client.responses.create`) cannot specify or override context length per API call** — its context window is fixed by the Azure deployment configuration (and context length must never be conflated with `max_output_tokens`). **Copilot SDK (`providers.copilot_empty`)** selects the built-in endpoint's context window via `context_tier` (`default` vs. `long_context`).
+
+### Outputs and human relevance evaluation
+
+For each requested repetition, `empty-mode-eval compare` prints the side-by-side results of both providers directly to stdout:
+
+- Full `response_text` from each provider so a **human** can judge output relevance directly (no automated string-matching metrics or pass/fail thresholds).
+- Per-call wall-clock latency (`elapsed_ms`, measured via `time.perf_counter()`).
+- Actual consumed `TokenUsage` (`input_tokens`, `output_tokens`, `cached_tokens`, and `reasoning_tokens`, each `int | None`, remaining `None` when omitted by a provider and never coerced to `0`).
+
+There is no scenario suite, tool-loop harness, or local result-storage component.
 
 ## Proposed source layout
 
 ```text
 src/empty_mode_eval/
-  contracts.py                 # typed provider, scenario, result, and usage contracts
-  config.py                    # typed parsing of local runtime configuration
+  __init__.py                  # package version export
+  __main__.py                  # python -m empty_mode_eval entry point delegating to cli.main
+  contracts.py                 # typed 1-round request, result, consumed TokenUsage, and Provider protocol
+  config.py                    # typed parsing and parity validation of local environment variables
   providers/
-    direct_responses.py        # OpenAI Responses API + Azure Identity
-    copilot_empty.py           # Copilot SDK adapter; mode="empty"
-  evaluation/
-    scenarios.py               # deterministic S-001 through S-005
-    runner.py                  # paired calls, repetitions, timing, tool-loop counts
-    comparison.py              # compatibility fields and answer discrepancy
-  artifacts/
-    jsonl.py                   # local sanitized append-only records
-    report.py                  # queryable summary from JSONL records
-  cli.py                       # command parsing and composition root
-  __main__.py
+    __init__.py
+    direct_responses.py        # 1-round OpenAI Responses API + DefaultAzureCredential adapter
+    copilot_empty.py           # 1-round Copilot SDK mode="empty" built-in endpoint adapter
+  cli.py                       # argument parsing, composition root, and side-by-side stdout printer
+tools/
+  architecture_lint.py         # AST-based import-direction and vendor-isolation linter
 tests/
   unit/
+    test_contracts.py
+    test_config.py
+    test_direct_responses.py
+    test_copilot_empty.py
+    test_cli.py
   architecture/
+    test_architecture.py
   fixtures/architecture/
     valid/
     invalid/
-run-data/evidence/             # local and git-ignored
 ```
 
-`pyproject.toml`, `uv.lock`, `.gitignore`, and CI configuration are created by implementation milestones, not by this design.
+`pyproject.toml`, `uv.lock`, `.gitignore`, and `.github/workflows/ci.yml` are created by the implementation milestones in `docs/exec-plans/active/plan.md`.
 
 ## Component diagram
 
 ```mermaid
 flowchart LR
-  CLI[CLI / composition root] --> Config[Typed configuration]
-  CLI --> Engine[Evaluation engine]
-  CLI --> Store[JSONL and report storage]
-  Engine --> Contracts[Typed contracts]
-  Store --> Contracts
-  Direct[Direct Responses adapter] --> Config
-  Direct --> Contracts
-  Empty[Copilot SDK empty adapter] --> Config
-  Empty --> Contracts
-  Direct --> Target[Same locally configured Azure deployment]
-  Empty --> Target
-  CLI --> Direct
-  CLI --> Empty
-  Scenarios[Deterministic scenario set] --> Contracts
-  Engine --> Scenarios
+  cli["cli"] --> config["config"]
+  cli["cli"] --> contracts["contracts"]
+  cli["cli"] --> direct["providers.direct_responses"]
+  cli["cli"] --> empty["providers.copilot_empty"]
+  config["config"] --> contracts["contracts"]
+  direct["providers.direct_responses"] --> config["config"]
+  direct["providers.direct_responses"] --> contracts["contracts"]
+  empty["providers.copilot_empty"] --> config["config"]
+  empty["providers.copilot_empty"] --> contracts["contracts"]
 ```
 
-The engine uses the provider protocol in `contracts.py`; it does not import either adapter or vendor SDK. The CLI is the composition root. The adapter and storage packages do not depend on one another.
+Every node in the diagram above uses the exact `Component` name from the unified table below, and every directed edge (`caller --> callee`) matches the `Callers (allowed importers)` column 1-to-1.
+
+## Data flow for the first user-visible path
+
+1. A developer invokes `uv run empty-mode-eval validate-config` or `uv run empty-mode-eval compare [--prompt TEXT] [--system-prompt TEXT] [--repetitions N] --live`.
+2. `cli` parses command-line arguments. For `compare`, if `--live` is omitted, `cli` exits immediately with status code `2` before loading credentials or constructing provider clients.
+3. `cli` calls `config.load_config()`, which reads `EMPTY_MODE_EVAL_AZURE_BASE_URL`, `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT`, `EMPTY_MODE_EVAL_COPILOT_MODEL`, `EMPTY_MODE_EVAL_REASONING_EFFORT`, `EMPTY_MODE_EVAL_CONTEXT_TIER`, and optional `EMPTY_MODE_EVAL_TIMEOUT_SECONDS`, verifies `azure_deployment == copilot_model`, and returns an immutable `RuntimeConfig` with `azure_base_url` and `azure_deployment` hidden from `repr()`.
+4. `cli` instantiates `DirectResponsesProvider(config)` and `CopilotEmptyProvider(config)` and builds a single-round `ExecutionRequest(prompt, system_prompt, reasoning_effort=config.reasoning_effort, context_tier=config.context_tier)`.
+5. For each repetition `1..N`, `cli` executes `DirectResponsesProvider.execute(request)` and `CopilotEmptyProvider.execute(request)` sequentially:
+   - `providers.direct_responses` sends one `client.responses.create(...)` call to the Azure deployment using `DefaultAzureCredential` (`https://ai.azure.com/.default`), passing `model=config.azure_deployment`, `input=request.prompt`, `instructions=request.system_prompt`, and `reasoning={"effort": request.reasoning_effort}` (with no context-length parameter because the Azure deployment fixes the context window).
+   - `providers.copilot_empty` runs one turn on Copilot's built-in endpoint in `mode="empty"` (`github.use_logged_in_user=True`, `github.capi.enabled=True`, no `inference.providers` BYOK, empty `ToolSet()` with `0` tools, `system_message={"mode": "replace", ...}`, `model=config.copilot_model`, `reasoning_effort=request.reasoning_effort`, and `context_tier=request.context_tier`).
+6. Each adapter returns an `ExecutionResult` containing `provider_name`, `model`, `response_text`, `finish_reason`, monotonic `elapsed_ms`, and consumed `TokenUsage(input_tokens, output_tokens, cached_tokens, reasoning_tokens)`.
+7. `cli` renders a side-by-side human-readable report on stdout showing the model, reasoning effort, context tier, per-provider `elapsed_ms`, consumed `TokenUsage` fields (`null` when unreported), and each provider's `response_text`.
 
 ## Components and contracts
 
-| Component | Responsibility | Public contract |
-|---|---|---|
-| `contracts` | Typed, vendor-neutral boundaries | `Provider.execute(ExecutionRequest) -> ExecutionResult`; `Scenario`; `ToolSpec`; `ToolCall`; `TokenUsage`; `EvaluationRecord` |
-| `config` | Parse environment/local config once | `load_config() -> RuntimeConfig`; invalid/missing required values raise typed configuration errors without echoing values |
-| `providers.direct_responses` | Direct baseline | Uses Python `OpenAI` Responses API and Azure Identity token provider with `DefaultAzureCredential` and the specified scope; returns the provider contract |
-| `providers.copilot_empty` | SDK test arm | Uses the documented Copilot SDK API with `mode="empty"`; must target the same locally configured endpoint/deployment if the SDK supports it; unsupported setup is reported, not silently replaced |
-| `evaluation` | Matched execution and comparison | `run_pair(scenario, providers, repetitions) -> list[EvaluationRecord]`; runs identical fixture inputs and reports differences without grading answer quality |
-| `artifacts` | Persist and summarize results | Writes sanitized JSONL and a local summary under ignored `run-data/`; never stores credentials, endpoint, or deployment values |
-| `cli` | User-facing entry and composition | `validate-config`, `compare`, and `report`; live network access requires an explicit `--live` flag |
-
-### Typed data
-
-- `ExecutionRequest`: scenario ID, typed messages, output requirements, and optional deterministic tool definitions/results.
-- `ExecutionResult`: answer text, normalized finish/status data, tool events, `TokenUsage`, `elapsed_ms`, `model_call_count`, and `tool_execution_count`.
-- `TokenUsage`: `input_tokens`, `output_tokens`, and `cached_tokens`, each `int | None`. Missing provider telemetry remains null; it is never converted to zero.
-- `EvaluationRecord`: run/scenario IDs, adapter label, repetition, response and compatibility fields, elapsed times, usage, tool counts, and discrepancy diagnostics.
-- Parse external configuration, Responses API objects, and SDK events at their adapter boundaries into these models. Malformed required fields raise typed errors; optional or undocumented usage values remain absent.
-
-### Boundary contract IDs
-
-| Contract | Caller and provider | Required behavior |
-|---|---|---|
-| C-01 `Provider.execute(request) -> result` | Evaluation engine calls either adapter | Accept the same typed `ExecutionRequest`; return `ExecutionResult` or a typed provider error. Never silently substitute the other adapter. |
-| C-02 `load_config() -> RuntimeConfig` | CLI calls config | Parse the private target and runtime options; reject missing/invalid required values without echoing them. |
-| C-03 `TokenUsage` | Adapters parse provider usage; evaluator/report consumes it | Keep input, output, and cached counts separate and nullable; absent is `None`, not zero. |
-| C-04 deterministic tool contract | Scenario runner calls the selected adapter/tool harness | Validate tool name and JSON arguments; return fixture results only; report every model call and tool execution. |
-| C-05 `EvaluationRecord` / JSONL writer | Evaluator returns records; CLI passes them to storage | Write one sanitized, typed record per provider execution and a paired discrepancy summary under ignored local storage. |
-
-### Scenarios
-
-Use the fixed, non-sensitive fixtures S-001 through S-005:
-
-| ID | Purpose |
-|---|---|
-| S-001 | One simple text request and response. |
-| S-002 | Multi-message input to check role and ordering behavior. |
-| S-003 | Structured-output request to compare supported request/response fields. |
-| S-004 | One deterministic tool call with a local fixture result. |
-| S-005 | A multi-step tool loop with deterministic local results. |
-
-All tools are fakes backed by fixture data; no scenario has external side effects. Send equivalent supported input to each adapter. If one adapter cannot express a request, record the unsupported capability and error rather than changing the scenario.
+| Contract ID | Component | Owning file / path | Callers (allowed importers) | Public interface, inputs/outputs, and error behavior |
+|---|---|---|---|---|
+| `C-01` | `contracts` | `src/empty_mode_eval/contracts.py` | `config`, `providers.direct_responses`, `providers.copilot_empty`, `cli` | Defines `ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh"]`; `ContextTier = Literal["default", "long_context"]`; frozen `ExecutionRequest(prompt: str, system_prompt: str \| None, reasoning_effort: ReasoningEffort, context_tier: ContextTier)`; frozen `TokenUsage(input_tokens: int \| None = None, output_tokens: int \| None = None, cached_tokens: int \| None = None, reasoning_tokens: int \| None = None)` holding **only** actual consumed tokens (`None` when omitted by a provider, never coerced to `0`, raising `ValueError` on negative or `bool` values); frozen `ExecutionResult(provider_name: str, model: str, response_text: str, finish_reason: str \| None, usage: TokenUsage, elapsed_ms: float)` validating non-blank `provider_name`/`model` and finite `elapsed_ms >= 0`; `ProviderError(Exception)`; and `Provider(Protocol)` with `execute(request: ExecutionRequest) -> ExecutionResult`. |
+| `C-02` | `config` | `src/empty_mode_eval/config.py` | `providers.direct_responses`, `providers.copilot_empty`, `cli` | Defines `ConfigurationError(ValueError)`, frozen `RuntimeConfig(azure_base_url: str, azure_deployment: str, copilot_model: str, reasoning_effort: ReasoningEffort, context_tier: ContextTier, timeout_seconds: float)` with `azure_base_url` and `azure_deployment` marked `repr=False`, and `load_config(env: Mapping[str, str] \| None = None) -> RuntimeConfig`. Requires `EMPTY_MODE_EVAL_AZURE_BASE_URL` (strict HTTPS URL with hostname and no credentials, query, or fragment), `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT`, `EMPTY_MODE_EVAL_COPILOT_MODEL` (enforcing `azure_deployment == copilot_model`), `EMPTY_MODE_EVAL_REASONING_EFFORT` (`ReasoningEffort`), and `EMPTY_MODE_EVAL_CONTEXT_TIER` (`ContextTier`), plus optional positive finite `EMPTY_MODE_EVAL_TIMEOUT_SECONDS` (default `120.0`). Raises `ConfigurationError` naming only variable names and expected constraints, never echoing raw secret or endpoint/deployment values. |
+| `C-03` | `providers.direct_responses` | `src/empty_mode_eval/providers/direct_responses.py` | `cli` | Defines `DirectResponsesProvider(config: RuntimeConfig)` implementing `Provider.execute(request: ExecutionRequest) -> ExecutionResult`. Authenticates via `DefaultAzureCredential` and `get_bearer_token_provider(..., "https://ai.azure.com/.default")` and executes one `OpenAI.responses.create` call with `model=config.azure_deployment`, `input=request.prompt`, `instructions=request.system_prompt`, and `reasoning={"effort": request.reasoning_effort}`. Does not send any context-length parameter because Direct Azure Responses uses a deployment-fixed context window. Measures `elapsed_ms` with `time.perf_counter()`, extracts `response_text`, `finish_reason`, and consumed `TokenUsage` (`input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`), and raises sanitized `ProviderError` on transport, auth, or schema failure without exposing `azure_base_url`, `azure_deployment`, or tokens. |
+| `C-04` | `providers.copilot_empty` | `src/empty_mode_eval/providers/copilot_empty.py` | `cli` | Defines `CopilotEmptyProvider(config: RuntimeConfig)` implementing `Provider.execute(request: ExecutionRequest) -> ExecutionResult`. Executes one round via the Microsoft Copilot SDK configured with `mode="empty"` on Copilot's built-in endpoint (`github.use_logged_in_user=True`, `github.capi.enabled=True`, **no** `inference.providers` BYOK configuration, empty `ToolSet()` with `0` tools, `system_message={"mode": "replace", ...}`, `model=config.copilot_model`, `reasoning_effort=request.reasoning_effort`, and `context_tier=request.context_tier`). Measures `elapsed_ms` with `time.perf_counter()`, extracts `response_text`, `finish_reason`, and consumed `TokenUsage` (`input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`), and raises sanitized `ProviderError` on SDK, auth, or response failure without falling back to `DirectResponsesProvider` or BYOK. |
+| `C-05` | `cli` | `src/empty_mode_eval/cli.py` | none (`__main__.py` entrypoint only) | Defines `build_parser() -> argparse.ArgumentParser` and `main(argv: Sequence[str] \| None = None) -> int` for `empty-mode-eval`. Provides subcommands `validate-config`, `compare [--prompt TEXT] [--system-prompt TEXT] [--repetitions N] [--live]`, and `check`. `compare` requires `--live` before invoking providers, validates `--repetitions >= 1` and non-blank `--prompt` (using a deterministic default 1-round prompt when `--prompt` is omitted), calls `DirectResponsesProvider` and `CopilotEmptyProvider` directly for each repetition, and prints side-by-side `response_text`, `elapsed_ms`, and `TokenUsage` to stdout for human relevance review. |
 
 ## Dependency rules and invariants
 
-| Rule | Invariant |
-|---|---|
-| A-01 | `contracts` imports no application package. `config`, providers, evaluation, and artifacts may import contracts. Providers may import config. Evaluation may depend only on contracts and scenario definitions, never on a concrete provider or SDK. CLI composes the components; no package imports CLI. |
-| A-02 | The direct and Copilot adapters never import each other. Vendor SDK imports are confined to their respective adapter files. |
-| A-03 | Environment values, API responses, and SDK events are parsed into typed models at their boundaries. Absent usage fields remain `None`; malformed required fields fail explicitly. |
-| A-04 | Endpoint, deployment, access tokens, and credential material are never written to logs, JSONL, reports, fixtures, or committed configuration. |
-| A-05 | Both adapters receive the same deterministic scenario and tool contract. Tool names/arguments/results are validated; unknown tools or malformed arguments fail explicitly and are counted. |
+| Rule | Invariant | Planned enforcement check |
+|---|---|---|
+| `A-01` | **Component dependency direction:** Only the five declared components (`contracts`, `config`, `providers.direct_responses`, `providers.copilot_empty`, `cli`) exist under `src/empty_mode_eval/`. Internal imports must match the unified table's `Callers (allowed importers)` column (`contracts` imports no internal module; `config` imports only `contracts`; each provider imports only `contracts` and `config`; `cli` imports `contracts`, `config`, and the two providers; only `__main__.py` imports `cli`). | `tools/architecture_lint.py` and `tests/architecture/test_architecture.py` (with valid and invalid fixture trees under `tests/fixtures/architecture/`). |
+| `A-02` | **Provider and vendor SDK isolation:** `providers.direct_responses` and `providers.copilot_empty` never import one another. `openai` and `azure.identity` imports are confined to `src/empty_mode_eval/providers/direct_responses.py`; Copilot SDK imports are confined to `src/empty_mode_eval/providers/copilot_empty.py`. | `tools/architecture_lint.py` and `tests/architecture/test_architecture.py` (with valid and invalid vendor-leak/cross-adapter fixtures). |
+| `A-03` | **Parity and built-in endpoint invariants:** `load_config()` requires `EMPTY_MODE_EVAL_AZURE_BASE_URL`, `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT`, `EMPTY_MODE_EVAL_COPILOT_MODEL`, `EMPTY_MODE_EVAL_REASONING_EFFORT`, and `EMPTY_MODE_EVAL_CONTEXT_TIER`, and rejects `azure_deployment != copilot_model`. `providers.copilot_empty` targets Copilot's built-in endpoint (`github.use_logged_in_user=True`, `github.capi.enabled=True`, empty `ToolSet()`, `system_message={"mode": "replace", ...}`, `context_tier=request.context_tier`) and never configures `inference.providers` (no BYOK). `providers.direct_responses` relies on the Azure deployment's fixed context window and never passes context-length overrides or conflates context length with `max_output_tokens`. | Unit tests in `tests/unit/test_config.py`, `tests/unit/test_direct_responses.py`, and `tests/unit/test_copilot_empty.py`. |
+| `A-04` | **Strict consumed-only `TokenUsage` and boundary parsing:** `TokenUsage` contains only actual consumed tokens (`input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`), never configuration or limit fields. Missing telemetry fields remain `None` (never coerced to `0`), and negative, boolean, or malformed token counts raise typed errors (`ValueError` / `ProviderError`). | Unit tests in `tests/unit/test_contracts.py`, `tests/unit/test_direct_responses.py`, and `tests/unit/test_copilot_empty.py`. |
+| `A-05` | **Redaction and opt-in `--live` execution:** `EMPTY_MODE_EVAL_AZURE_BASE_URL`, `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT`, and credential material never appear in `repr(RuntimeConfig)`, `ConfigurationError`, `ProviderError`, or stdout output. `empty-mode-eval compare` performs zero live network or SDK calls unless `--live` is explicitly passed. | Unit tests in `tests/unit/test_config.py`, `tests/unit/test_direct_responses.py`, `tests/unit/test_copilot_empty.py`, and `tests/unit/test_cli.py`. |
 
-The architecture linter and structural tests enforce A-01 and A-02. Focused parsing, redaction, and tool-contract tests enforce A-03 through A-05. All checks must run in the repository gate. Reviews do not substitute for these checks. `design.md` itself is not enforcement.
+All checks above are planned and must run in the repository gate (`uv run empty-mode-eval check`). `design.md` describes intent only and is not enforcement.
 
-## Configuration and artifact handling
+## Configuration and local environment handling
 
-Read endpoint and deployment values only from developer-local environment/configuration, using app-specific variable names chosen by T-01. Use `DefaultAzureCredential`; do not accept static bearer tokens as configuration. The Azure scope above is a requirement, not a credential.
+Read target and parity settings exclusively from environment variables parsed by `config.load_config()`:
 
-Developers may configure the Python package index through developer-local `UV_DEFAULT_INDEX`. Do not put its URL or authentication material in tracked files; keep the lockfile and public CI usable without this override. Persist a non-sensitive model label, not endpoint/deployment values. Store test responses and evidence only in the git-ignored `run-data/` directory.
+- `EMPTY_MODE_EVAL_AZURE_BASE_URL` (required): HTTPS base URL for the direct Azure deployment.
+- `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT` (required): Azure deployment model name.
+- `EMPTY_MODE_EVAL_COPILOT_MODEL` (required): Copilot SDK model name; must equal `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT`.
+- `EMPTY_MODE_EVAL_REASONING_EFFORT` (required): `none | minimal | low | medium | high | xhigh`.
+- `EMPTY_MODE_EVAL_CONTEXT_TIER` (required): `default | long_context`.
+- `EMPTY_MODE_EVAL_TIMEOUT_SECONDS` (optional, default `120`): positive finite timeout in seconds.
+
+Use `DefaultAzureCredential` with scope `https://ai.azure.com/.default` for the direct Azure arm and Copilot's logged-in user authentication for the built-in Copilot SDK arm; never accept static bearer tokens in configuration. Developers may set `UV_DEFAULT_INDEX` in their local environment to resolve packages, without committing the index URL or credentials to `pyproject.toml`, `uv.lock`, or CI workflows.
