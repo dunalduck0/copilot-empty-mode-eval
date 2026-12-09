@@ -1,6 +1,6 @@
 # Implementation plan: Copilot SDK empty-mode 1-round evaluation
 
-Owner: Mei (@dunalduck0)   Created: 2026-12-07   Updated: 2026-12-09   Status: draft (awaiting user approval)
+Owner: Mei (@dunalduck0)   Created: 2026-12-07   Updated: 2026-12-09   Status: approved; implementation active
 
 ## Goal
 
@@ -63,3 +63,4 @@ uv build
 ## Progress log
 
 - 2026-12-09 PLAN UPDATED IN PLACE — reset milestones to `M-01` through `M-04` for the 5-component 1-round comparison (Direct Azure Responses API vs. Copilot SDK `mode="empty"` built-in endpoint, model/reasoning/context-tier parity, consumed-only `TokenUsage`, and side-by-side stdout output for human relevance review), ordering the AST architecture linter, structural fixture tests, and CI gate first in `M-01` so they run repeatedly on every subsequent milestone (`M-02`..`M-04`) and pull request. Status: draft awaiting user approval.
+- 2026-12-09 PLANNER APPROVED — revision bddf445c7ef02821c9f17a96064d0016ca7c07fa

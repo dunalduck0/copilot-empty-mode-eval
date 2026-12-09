@@ -11,7 +11,8 @@ Use this skill for the initial architecture and enforcement plan of a new reposi
 
 - **Create or update in place:** Inspect the target directory first.
   - **When planning files are missing:** create the 5 files (`AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/exec-plans/active/plan.md`, `docs/verification.md`).
-  - **When planning files already exist:** update them in place to reflect the user's feedback or requirement/architecture changes, preserve valid unaffected sections and completed `Progress` log entries (revising or adding milestones only where needed, or resetting milestones cleanly when the user requests a clean reset), and **prune any removed/superseded components, CLI flags, fields, or contracts across all 5 files** so no leftover artifacts remain.
+  - **When any of the 5 planning files already exist and the invocation does NOT provide explicit update instructions specifying what to change:** **stop immediately without modifying any files and return an explicit error** listing the existing planning artifacts and stating that explicit update instructions (or a clean directory) are required. Never silently overwrite existing planning files or guess updates when none were specified.
+  - **When planning files already exist and the invocation provides explicit update instructions:** update them in place to reflect the user's feedback or requirement/architecture changes, preserve valid unaffected sections and completed `Progress` log entries (revising or adding milestones only where needed, or resetting milestones cleanly when the user requests a clean reset), and **prune any removed/superseded components, CLI flags, fields, or contracts across all 5 files** so no leftover artifacts remain.
 - Ask one short, combined question only for missing decisions that materially change the first use case, runtime, domains, or external boundaries. Record reasonable defaults as assumptions.
 - This skill writes documentation and a milestone plan only. Do not implement application code, linters, structural tests, or CI.
 - **Markdown describes rules; it does not enforce them.** Enforcement exists only after implementation adds executable checks and runs them. Mark proposed commands as planned, never as passing.
@@ -21,7 +22,7 @@ Use this skill for the initial architecture and enforcement plan of a new reposi
 
 ### 1. Create or update the minimal repository map
 
-Create or update this documentation structure in place:
+First check whether any of the 5 planning artifacts below already exist on disk. If any exist and the invocation does not provide explicit update instructions specifying what to change, stop immediately without modifying any files and return an explicit error listing the existing planning artifacts and stating that explicit update instructions (or a clean directory) are required. Otherwise, create or update this documentation structure in place:
 
 ```text
 AGENTS.md
@@ -35,7 +36,7 @@ docs/
   verification.md
 ```
 
-Keep `AGENTS.md` a short map to these documents. `ARCHITECTURE.md` briefly names the architecture and links to `docs/design-docs/design.md`; the detailed design lives in one place. In `docs/design-docs/design.md`, include the proposed source directory tree for implementation. Do not create product-code directories or empty placeholder files unless an implementation milestone requires them.
+Keep `AGENTS.md` a short map to these documents and state the operating rule: build the enforcement harness (architecture linter, structural tests, and CI gate) first, and run the verification gate defined in `docs/verification.md` on every subsequent milestone commit and PR. `ARCHITECTURE.md` briefly names the architecture and links to `docs/design-docs/design.md`; the detailed design lives in one place. In `docs/design-docs/design.md`, include the proposed source directory tree for implementation. Do not create product-code directories or empty placeholder files unless an implementation milestone requires them.
 
 ### 2. Design the architecture
 
@@ -59,12 +60,10 @@ Every `C-XX` contract ID must be anchored directly to its component and owning f
 
 ### 4. Plan executable enforcement
 
-In `docs/exec-plans/active/plan.md`, order small, actionable implementation milestones with dependencies, owned paths, and objective completion criteria. Include milestones to implement:
+In `docs/exec-plans/active/plan.md`, order small, actionable implementation milestones with dependencies, owned paths, and objective completion criteria. Order the **executable enforcement harness** **first** in `plan.md` (before feature/component implementation milestones):
 
-- The designed source structure and public contract declarations; include a thin first-path implementation only when needed to exercise those boundaries.
-- A custom lint or equivalent static check for architecture/dependency rules.
-- Structural tests for the allowed component layout and contracts that can be checked mechanically.
-- CI or the repository's required gate to run those checks.
+- Project scaffold, a custom architecture linter (or equivalent static check for architecture/dependency rules), positive/negative structural fixture tests for the allowed component layout and contracts that can be checked mechanically, and the CI / repository gate command to run those checks.
+- Subsequent milestones for the designed source structure and public contract declarations; include a thin first-path implementation only when needed to exercise those boundaries. Require **every subsequent milestone's `Done when` to run the architecture linter and repository gate repeatedly** rather than running the linter only once at the end.
 
 For every invariant, name the concrete check that will enforce it. Include both a valid fixture that passes and an invalid fixture that must fail for each rule family. Require diagnostics to identify the violated rule, location, and remediation. Do not treat a design document, a planned lint, or a passing unrelated test as enforcement.
 
@@ -85,7 +84,7 @@ Check that:
 - Every node in the Mermaid component diagram uses the **exact component name** from the Components table (no informal prose aliases or external non-component nodes), and every arrow in the diagram matches the `Callers (allowed importers)` column 1-to-1.
 - Every dependency rule and `C-XX` contract in `docs/design-docs/design.md` maps to an implementation milestone and to positive and negative verification in `docs/verification.md`.
 - After an in-place update, no references to removed/superseded components, CLI flags, fields, or contracts remain in any of the 5 planning files (`AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/exec-plans/active/plan.md`, `docs/verification.md`).
-- Milestone order is executable, and no proposed check is described as already enforced.
+- The **executable enforcement harness** (project scaffold, custom architecture linter, positive/negative structural fixture tests, and CI / repository gate command) is ordered **first** in `docs/exec-plans/active/plan.md` (before feature/component implementation milestones), **every subsequent milestone's `Done when` runs the architecture linter and repository gate repeatedly** rather than running the linter only once at the end, milestone order is executable, and no proposed check is described as already enforced.
 
 Give the user a compact handoff:
 
