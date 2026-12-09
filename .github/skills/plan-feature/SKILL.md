@@ -1,6 +1,6 @@
 ---
 name: plan-feature
-description: Plan a feature, fix, or other change in an EXISTING repository, or run a maintenance pass (stale docs, code drift). Writes a spec and an execution plan (a one-task lightweight plan for small changes) that separate implementer agents can execute without asking the user anything. Use when asked to plan, spec, design, scope, or break down work in an existing codebase, or to clean it up. Writes no code. For a new repo use plan-new-repo.
+description: Plan a feature, fix, or other change in an EXISTING repository, or run a maintenance pass (stale docs, code drift). Writes a spec and an execution plan (a one-task lightweight plan for small changes) that separate implementer agents can execute without asking the user anything. Use when asked to plan, spec, design, scope, or break down work in an existing codebase, or to clean it up. Writes no code. For a new repo use plan-new-repo-v2.
 ---
 
 # Plan a Change in an Existing Repository

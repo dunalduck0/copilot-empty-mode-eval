@@ -5,7 +5,7 @@ description: Create a small-first architecture and enforcement plan for a new re
 
 # Plan a New Repository (v2)
 
-Use this skill for the initial architecture and enforcement plan of a new repository or for in-place updates to those planning artifacts. Keep the work small and limited to the six steps below. Do not reproduce the full product-spec, operations, or maintenance workflow of `plan-new-repo`.
+Use this skill for the initial architecture and enforcement plan of a new repository or for in-place updates to those planning artifacts. Keep the work small and limited to the six steps below.
 
 ## Boundaries
 

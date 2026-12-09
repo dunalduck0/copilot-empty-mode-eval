@@ -114,7 +114,7 @@ Use one column per layer instead of "Code" if `ARCHITECTURE.md` defines layers.
 
 Owner: <role>   Last verified: <date>
 
-- Plans are written by a planner agent (`plan-new-repo`, `plan-feature`) and executed by implementer agents (`implement-plan`).
+- Plans are written by a planner agent (`plan-new-repo-v2`, `plan-feature`) and executed by implementer agents (`implement-plan`).
 - Small change: a lightweight plan with one task. Larger work: a full exec plan with waves.
 - Location: `docs/exec-plans/active/`, moved to `completed/` by the task that closes the plan.
 - Progress log entries: `STARTED`, `DONE`, `BLOCKER:`, `DECISION:`, `ROOT CAUSE:`, `PLANNER RESOLVED`.

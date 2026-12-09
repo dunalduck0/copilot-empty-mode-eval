@@ -1,6 +1,6 @@
 ---
 name: implement-plan
-description: Implement tasks from an execution plan in docs/exec-plans/active/ written by plan-new-repo or plan-feature. Covers loading context, file ownership, starting from a failing check, running and observing the app, review, progress logging, merging, and closing the plan, all without asking the user questions. Use when asked to implement a task (T-0X), execute a plan, build a wave, or pick up a task.
+description: Implement tasks from an execution plan in docs/exec-plans/active/ written by plan-new-repo-v2 or plan-feature. Covers loading context, file ownership, starting from a failing check, running and observing the app, review, progress logging, merging, and closing the plan, all without asking the user questions. Use when asked to implement a task (T-0X), execute a plan, build a wave, or pick up a task.
 ---
 
 # Implement a Plan
@@ -47,7 +47,7 @@ Open a file only when its row applies.
 | "Execute the plan" | Every wave in order, following the selected branch workflow; same-branch serial tasks need no per-task merge. |
 | Task of Type integration | S1–S2, `closing-the-plan.md` steps 1–7, S6–S10, then its step 8. |
 | Lightweight plan (one task, no integration task) | S1–S9, `closing-the-plan.md` steps 4–7, S10, then its step 8. |
-| No plan, or the plan has open questions | Stop. Say that a plan from `plan-new-repo` or `plan-feature` is needed. Do not plan or ask questions yourself. |
+| No plan, or the plan has open questions | Stop. Say that a plan from `plan-new-repo-v2` or `plan-feature` is needed. Do not plan or ask questions yourself. |
 
 Before starting a task: every task in its **Depends on** has a `DONE` line in the Progress log on the base branch. If not, stop that task and say so in your final message.
 
