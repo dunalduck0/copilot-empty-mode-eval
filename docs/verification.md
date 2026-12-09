@@ -17,7 +17,7 @@ This document specifies verification commands, positive and negative cases, and 
 | `C-04` `providers.copilot_empty` (`src/empty_mode_eval/providers/copilot_empty.py`) | Mocked Copilot SDK `mode="empty"` built-in endpoint session (`github.use_logged_in_user=True`, `github.capi.enabled=True`, no `inference.providers`, empty `ToolSet()`, `system_message={"mode": "replace", ...}`, `model`, `reasoning_effort`, `context_tier`) returns `ExecutionResult` with monotonic `elapsed_ms` and consumed `TokenUsage` | SDK session/auth error, missing assistant response, or malformed usage telemetry | `uv run pytest tests/unit/test_copilot_empty.py -q` | Valid mocked call returns `ExecutionResult` using built-in endpoint config only; failures raise sanitized `ProviderError` without fallback |
 | `C-05` `cli` (`src/empty_mode_eval/cli.py`) | `validate-config` returns `0` on valid config; `compare --live --repetitions 1` calls both providers and prints side-by-side `response_text`, `elapsed_ms`, and `TokenUsage` (`input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`) to stdout; `check` runs the repository verification commands | `compare` without `--live`, `--repetitions 0`, blank `--prompt`, or `ConfigurationError` / `ProviderError` during execution | `uv run pytest tests/unit/test_cli.py -q` | Valid commands return `0` and print expected side-by-side stdout sections; invalid flags or errors exit non-zero with redacted error output |
 
-The structural suite must prove that invalid fixtures are rejected; running a linter only against valid files is insufficient. Every architecture diagnostic must report the violated rule ID (`A-01` or `A-02`), file/line location, and remediation.
+The structural suite (`tools/architecture_lint.py` and `tests/architecture/test_architecture.py`) is implemented first in `M-01` and run repeatedly on every milestone (`M-01`..`M-04`) and every pull request in `.github/workflows/ci.yml`. It must prove that invalid fixtures are rejected; running a linter only against valid files is insufficient. Every architecture diagnostic must report the violated rule ID (`A-01` or `A-02`), file/line location, and remediation.
 
 ## Offline repository gate
 
@@ -27,13 +27,13 @@ uv run ruff format --check .
 uv run ruff check .
 uv run pyright
 uv run python tools/architecture_lint.py
-uv run pytest tests/unit -q
 uv run pytest tests/architecture -q
+uv run pytest tests/unit -q
 uv run empty-mode-eval check
 uv build
 ```
 
-Expected: all commands exit `0` offline without Azure credentials, Copilot login state, or network access.
+Expected: all commands exit `0` offline without Azure credentials, Copilot login state, or network access, and run repeatedly on every milestone and pull request.
 
 ## Opt-in live 1-round comparison
 

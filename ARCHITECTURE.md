@@ -8,4 +8,4 @@ The repository is structured around five components (`contracts`, `config`, `pro
 
 The component tree, permitted dependency edges, data flow, and unified component contracts (`C-01`..`C-05`) are specified in [`docs/design-docs/design.md`](docs/design-docs/design.md). Executable architecture checks are planned in [`docs/exec-plans/active/plan.md`](docs/exec-plans/active/plan.md), with their positive and negative cases in [`docs/verification.md`](docs/verification.md).
 
-**Enforcement status: not implemented.** The diagram and this document do not enforce dependency rules; only the planned linter, structural tests, and repository gate can do that.
+**Enforcement status: not implemented.** The diagram and this document do not enforce dependency rules; only the planned linter, structural tests, and CI/repository gate (built first in `M-01` and run repeatedly on every subsequent milestone commit and pull request) can do that.

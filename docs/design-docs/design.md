@@ -107,7 +107,7 @@ Every node in the diagram above uses the exact `Component` name from the unified
 | `A-04` | **Strict consumed-only `TokenUsage` and boundary parsing:** `TokenUsage` contains only actual consumed tokens (`input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`), never configuration or limit fields. Missing telemetry fields remain `None` (never coerced to `0`), and negative, boolean, or malformed token counts raise typed errors (`ValueError` / `ProviderError`). | Unit tests in `tests/unit/test_contracts.py`, `tests/unit/test_direct_responses.py`, and `tests/unit/test_copilot_empty.py`. |
 | `A-05` | **Redaction and opt-in `--live` execution:** `EMPTY_MODE_EVAL_AZURE_BASE_URL`, `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT`, and credential material never appear in `repr(RuntimeConfig)`, `ConfigurationError`, `ProviderError`, or stdout output. `empty-mode-eval compare` performs zero live network or SDK calls unless `--live` is explicitly passed. | Unit tests in `tests/unit/test_config.py`, `tests/unit/test_direct_responses.py`, `tests/unit/test_copilot_empty.py`, and `tests/unit/test_cli.py`. |
 
-All checks above are planned and must run in the repository gate (`uv run empty-mode-eval check`). `design.md` describes intent only and is not enforcement.
+All checks above are planned (`tools/architecture_lint.py`, `tests/architecture/test_architecture.py`, and `.github/workflows/ci.yml` are built first in `M-01`) and must run repeatedly on every milestone (`M-01` through `M-04`), every pull request, and in the repository gate (`uv run empty-mode-eval check`). `design.md` describes intent only and is not enforcement.
 
 ## Configuration and local environment handling
 
