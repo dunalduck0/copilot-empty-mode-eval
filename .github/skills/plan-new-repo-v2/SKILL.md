@@ -5,11 +5,13 @@ description: Create a small-first architecture and enforcement plan for a new re
 
 # Plan a New Repository (v2)
 
-Use this skill only for the initial architecture and enforcement plan of a new repository. Keep the work small and limited to the six steps below. Do not reproduce the full product-spec, operations, or maintenance workflow of `plan-new-repo`.
+Use this skill for the initial architecture and enforcement plan of a new repository or for in-place updates to those planning artifacts. Keep the work small and limited to the six steps below. Do not reproduce the full product-spec, operations, or maintenance workflow of `plan-new-repo`.
 
 ## Boundaries
 
-- Inspect the target directory first. Preserve existing files; create only missing planning artifacts.
+- **Create or update in place:** Inspect the target directory first.
+  - **When planning files are missing:** create the 5 files (`AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/exec-plans/active/plan.md`, `docs/verification.md`).
+  - **When planning files already exist:** update them in place to reflect the user's feedback or requirement/architecture changes, preserve valid unaffected sections and completed `Progress` log entries (revising or adding milestones only where needed, or resetting milestones cleanly when the user requests a clean reset), and **prune any removed/superseded components, CLI flags, fields, or contracts across all 5 files** so no leftover artifacts remain.
 - Ask one short, combined question only for missing decisions that materially change the first use case, runtime, domains, or external boundaries. Record reasonable defaults as assumptions.
 - This skill writes documentation and a milestone plan only. Do not implement application code, linters, structural tests, or CI.
 - **Markdown describes rules; it does not enforce them.** Enforcement exists only after implementation adds executable checks and runs them. Mark proposed commands as planned, never as passing.
@@ -17,9 +19,9 @@ Use this skill only for the initial architecture and enforcement plan of a new r
 
 ## Steps
 
-### 1. Create a minimal repository map
+### 1. Create or update the minimal repository map
 
-Create this documentation structure, preserving any existing equivalents:
+Create or update this documentation structure in place:
 
 ```text
 AGENTS.md
@@ -82,11 +84,12 @@ Check that:
 - `docs/design-docs/design.md` uses a **single unified Components and contracts table** with columns `| Contract ID | Component | Owning file / path | Callers (allowed importers) | Public interface, inputs/outputs, and error behavior |` where every `C-XX` contract ID is anchored directly to its component and owning file path, and does not contain a separate detached contract-ID table (`C-01`..`C-05`) disconnected from the Components table.
 - Every node in the Mermaid component diagram uses the **exact component name** from the Components table (no informal prose aliases or external non-component nodes), and every arrow in the diagram matches the `Callers (allowed importers)` column 1-to-1.
 - Every dependency rule and `C-XX` contract in `docs/design-docs/design.md` maps to an implementation milestone and to positive and negative verification in `docs/verification.md`.
+- After an in-place update, no references to removed/superseded components, CLI flags, fields, or contracts remain in any of the 5 planning files (`AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/exec-plans/active/plan.md`, `docs/verification.md`).
 - Milestone order is executable, and no proposed check is described as already enforced.
 
 Give the user a compact handoff:
 
-- Files created or preserved.
+- Files created, updated in place, or preserved.
 - Architecture summary and key component contracts.
 - Ordered milestones and dependencies.
 - Planned verification commands, negative cases, and what remains unimplemented.
