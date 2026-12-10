@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "empty-mode-eval"
+version = "0.1.0"
+description = "Compare 1-round Direct Azure OpenAI Responses API calls against Microsoft Copilot SDK mode='empty' on Copilot's built-in endpoint."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "azure-identity>=1.17.1",
+    "microsoft-copilot-sdk>=2.0.0",
+    "openai>=1.60.0",
+]
+
+[project.scripts]
+empty-mode-eval = "empty_mode_eval.cli:main"
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.390",
+    "pytest>=8.3.0",
+    "ruff>=0.8.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/empty_mode_eval"]
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "src"]
+addopts = ["-ra"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tools", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/fixtures/**/*.py" = ["F401", "I001"]
+
+[tool.pyright]
+include = ["src", "tools", "tests"]
+exclude = ["tests/fixtures"]
+extraPaths = [".", "src"]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
