@@ -4,12 +4,13 @@ Owner: Mei (@dunalduck0) | Date: 2026-12-09 | Scope: 100 questions (200 live cal
 
 ## Conclusions
 
-- **Drop-in 1-round parity achieved (`100/100` calls succeeded):** `CopilotEmptyProvider` (`mode="empty"` on Copilot's built-in CAPI endpoint, no BYOK) completed all 100 prompts with `0` errors under verified model parity (`reasoning_effort=medium`, `context_tier=long_context`).
+- **Drop-in 1-round parity achieved (`100/100` calls succeeded):** `CopilotEmptyProvider` (`CopilotClient(mode="empty")` on Copilot's built-in CAPI endpoint, no BYOK) completed all 100 prompts with `0` errors under verified model parity (`reasoning_effort=medium`, `context_tier=long_context`).
 - **100% tool and disk isolation (`25/25` probes passed):** `copilot_empty` bound `0` tools (`_available_tool_count=0`, `tool_definitions_tokens=0`), leaked `0` canary or repository file tokens, and created `0` files on disk.
-- **Exact `+26` `input_tokens` overhead per call (`10,355` vs. `7,755` total):** System prompt replacement (`system_tokens=0` extra) and empty `ToolSet()` (`0` tool tokens) eliminated agent prompt bloat; 100% of the `+26` delta comes from `<current_datetime>...</current_datetime>\n\n` prepended in `UserMessageData.transformed_content`.
-- **More concise outputs (`-24.0%` `output_tokens`, `-26.0%` `reasoning_tokens`):** `copilot_empty` used `18,025` output tokens (`7,010` reasoning) vs. `23,711` (`9,473` reasoning) on `direct_responses`, with `0` cached tokens on both arms.
+- **Exact `+26` `input_tokens` overhead per call (`10,355` vs. `7,755` total):** There is no separate "replace" client mode—the run uses `CopilotClient(mode="empty")` (which strips tools, skills, hooks, memory, and workspace context, but by itself still keeps ~1,535 tokens of Copilot's default system prompt) together with the session-level `system_message={"mode": "replace", "content": ...}` option, which cuts system-prompt overhead from ~1,535 tokens to `0`. With an empty `ToolSet()` (`0` tool tokens), 100% of the `+26` delta comes from `<current_datetime>...</current_datetime>\n\n` prepended to every user message.
+- **More concise outputs (`-24.0%` `output_tokens`, `-26.0%` `reasoning_tokens`):** `copilot_empty` used `18,025` output tokens (`7,010` reasoning) vs. `23,711` (`9,473` reasoning) on `direct_responses`.
+- **Why `cached_tokens = 0` on both arms:** Prompt caching requires a shared prefix of `>= 1,024` tokens, whereas all 100 prompts in this benchmark were only `54`–`172` tokens long; on longer prompts, Copilot's changing `<current_datetime>` tag at the start of every user message would also invalidate user-message caching unless the shared `>= 1,024`-token prefix is placed in `system_prompt`.
 - **Lower latency & tighter tail (`4,150 ms` vs. `4,360 ms` p50; `7,905 ms` vs. `28,294 ms` p95):** `copilot_empty` was `-209 ms` faster at median (`p50`) and `-20,389 ms` (`3.6x`) faster at `p95` despite per-call CLI subprocess startup.
-- **Full input token visibility via SDK events & JSONL logs:** Exact transformed prompts and token splits (`system_tokens`, `conversation_tokens`, `tool_definitions_tokens`) are inspectable via `session.on(...)` and `<base_directory>/session-state/<sessionId>/events.jsonl`.
+- **Simple input & token inspection:** You can print the exact prompt Copilot sends (`transformed_content`) and its token counts live via `session.on(handler)`, or inspect them offline in `<base_directory>/session-state/<sessionId>/events.jsonl`.
 
 ## 1. Evaluation Setup & Parity Architecture
 
@@ -19,19 +20,21 @@ flowchart LR
   req --> direct["DirectResponsesProvider<br/>OpenAI Responses API<br/>DefaultAzureCredential"]
   req --> copilot["CopilotEmptyProvider<br/>CopilotClient mode='empty'<br/>Built-in CAPI (No BYOK)"]
   direct --> dcfg["Deployment-Fixed Context<br/>instructions = SYSTEM_PROMPT<br/>input = raw prompt"]
-  copilot --> ccfg["ToolSet() = 0 Tools<br/>system_message mode='replace'<br/>input = <current_datetime> + prompt"]
+  copilot --> ccfg["ToolSet() = 0 Tools<br/>session system_message (replace)<br/>input = runtime timestamp + prompt"]
   dcfg --> out["Side-by-Side ExecutionResult<br/>response_text | elapsed_ms | TokenUsage"]
   ccfg --> out
 ```
 
 | Parameter | `direct_responses` | `copilot_empty` | Parity Status |
 |---|---|---|---|
-| Endpoint & Auth | Azure OpenAI `/openai/v1/responses` (`DefaultAzureCredential`) | Built-in Copilot CAPI `/responses` (`use_logged_in_user=True`, no BYOK) | Verified |
+| Endpoint & Auth | Azure OpenAI `/openai/v1/responses` (`DefaultAzureCredential`) | Built-in Copilot CAPI `/responses` (`CopilotClient(mode="empty")`, `use_logged_in_user=True`, no BYOK) | Verified |
 | Model Identifier | `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT` | `EMPTY_MODE_EVAL_COPILOT_MODEL` | Exact match enforced |
 | Reasoning Effort | `reasoning={"effort": "medium"}` | `inference={"reasoning_effort": "medium"}` | Exact match (`medium`) |
 | Context Window | Fixed by Azure deployment | `inference={"context_tier": "long_context"}` (`922,000` prompt limit) | Documented parity |
-| System Prompt | `instructions=SYSTEM_PROMPT` (`111` chars) | `system_message={"mode": "replace", "content": SYSTEM_PROMPT}` | Exact match (`29` tokens) |
+| System Prompt | `instructions=SYSTEM_PROMPT` (`111` chars) | Session-level `system_message={"mode": "replace", "content": SYSTEM_PROMPT}` inside `CopilotClient(mode="empty")` | Exact match (`29` tokens) |
 | Bound Tools | None | `ToolSet()` (`0` tools, `definitions=[]`) | Verified (`0` tools) |
+
+> **Why `CopilotClient(mode="empty")` also passes `system_message={"mode": "replace", "content": ...}`:** There is **no separate "replace" client mode**—this evaluation tests `CopilotClient(mode="empty")`. On its own, `CopilotClient(mode="empty")` strips tools, skills, hooks, memory, and workspace context, but **still keeps ~1,535 tokens of Copilot's default system prompt**. Passing the session-level `system_message={"mode": "replace", "content": SYSTEM_PROMPT}` option inside `mode="empty"` replaces that default system prompt with the caller's prompt, reducing system-prompt overhead from ~1,535 tokens to `0`.
 
 ## 2. Aggregate Telemetry & Latency Comparison (100 Questions)
 
@@ -50,6 +53,8 @@ flowchart LR
 | `elapsed_ms` Mean | `7155.14 ms` | `4491.48 ms` | `-2663.67 ms` | `-37.2%` |
 | `elapsed_ms` `p90` / `p95` | `20407.57` / `28293.57 ms` | `6274.36` / `7904.75 ms` | `-14133.22` / `-20388.82 ms` | `-69.3%` / `-72.1%` |
 | `elapsed_ms` Min / Max | `3025.86` / `33093.01 ms` | `1927.20` / `10425.72 ms` | `-1098.66` / `-22667.29 ms` | `-36.3%` / `-68.5%` |
+
+> **Why `cached_tokens` was `0` on all 100 calls:** Prompt caching on both endpoints requires a shared prefix of **`>= 1,024` tokens**, whereas every prompt in this benchmark was only `54`–`172` tokens long (`SYSTEM_PROMPT` + user question). In addition, for longer workloads that *do* exceed `1,024` tokens, Copilot prepends a changing `<current_datetime>` timestamp at the start of every user message, which would invalidate user-message prefix caching unless the shared `>= 1,024`-token prefix is placed in `system_prompt`.
 
 ```mermaid
 xychart-beta
@@ -71,27 +76,54 @@ xychart-beta
 | `data_extraction` (Data Extraction) | 12 | 113.6 | 139.6 | `+26.0` | 55.2 | 55.6 | 21.0 | 21.6 | 3438 | 3066 |
 | `factual_qa` (Factual Q&A) | 13 | 72.7 | 98.7 | `+26.0` | 79.7 | 83.9 | 4.1 | 16.4 | 3441 | 3359 |
 
+*Chart labels:* `D` = Direct Azure Responses, `C` = Copilot SDK `mode="empty"`; `Prb` = Tool/Disk Probes, `Code` = Algorithms & Coding, `Dbg` = Debugging, `Math` = Math & Logic, `Dsn` = System Design, `Ext` = Data Extraction, `Fact` = Factual Q&A.
+
 ```mermaid
 xychart-beta
-  title "Mean Output Tokens by Category (Bar = Direct, Line = Copilot)"
-  x-axis ["Probes", "Coding", "Debug", "Math", "Design", "Extract", "Factual"]
+  title "Mean Input Tokens by Category (D = Direct, C = Copilot)"
+  x-axis ["Prb D", "Prb C", "Code D", "Code C", "Dbg D", "Dbg C", "Math D", "Math C", "Dsn D", "Dsn C", "Ext D", "Ext C", "Fact D", "Fact C"]
+  y-axis "Mean Input Tokens" 0 --> 160
+  bar [68.5, 94.5, 77.0, 103.0, 78.7, 104.7, 74.1, 100.1, 68.9, 94.9, 113.6, 139.6, 72.7, 98.7]
+```
+
+```mermaid
+xychart-beta
+  title "Mean Output Tokens by Category (D = Direct, C = Copilot)"
+  x-axis ["Prb D", "Prb C", "Code D", "Code C", "Dbg D", "Dbg C", "Math D", "Math C", "Dsn D", "Dsn C", "Ext D", "Ext C", "Fact D", "Fact C"]
   y-axis "Mean Output Tokens" 0 --> 550
-  bar [79, 490, 416, 231, 473, 55, 80]
-  line [67, 364, 283, 193, 330, 56, 84]
+  bar [79.1, 66.7, 490.4, 364.4, 415.8, 283.2, 230.7, 193.1, 472.6, 329.6, 55.2, 55.6, 79.7, 83.9]
+```
+
+```mermaid
+xychart-beta
+  title "Mean Reasoning Tokens by Category (D = Direct, C = Copilot)"
+  x-axis ["Prb D", "Prb C", "Code D", "Code C", "Dbg D", "Dbg C", "Math D", "Math C", "Dsn D", "Dsn C", "Ext D", "Ext C", "Fact D", "Fact C"]
+  y-axis "Mean Reasoning Tokens" 0 --> 280
+  bar [41.7, 40.8, 246.5, 149.1, 204.1, 115.8, 88.4, 86.9, 110.2, 88.4, 21.0, 21.6, 4.1, 16.4]
 ```
 
 ## 4. Root-Cause of the `+26` `input_tokens` Delta & How to Log It
 
 ```mermaid
-flowchart LR
-  sys["System Prompt<br/>mode='replace'<br/>Direct: 29 tok | Copilot: 29 tok<br/>Delta = 0 tok"] --> total["Total Input Token Delta<br/>+26 Tokens on 100/100 Prompts"]
-  tools["Tool Definitions<br/>ToolSet() = 0 tools<br/>Direct: 0 tok | Copilot: 0 tok<br/>Delta = 0 tok"] --> total
-  usr["User Prompt Transformation<br/><current_datetime>ISO-8601</current_datetime>\\n\\n<br/>Direct: 0 tok | Copilot: +26 tok<br/>Delta = +26 tok"] --> total
+flowchart TB
+  subgraph direct["Direct Azure Responses (Q001: 78 input tok)"]
+    d_sys["System prompt<br/>29 tok"] --> d_sum["Direct (78 input tok)<br/>29 + 49 = 78"]
+    d_usr["User prompt<br/>49 tok"] --> d_sum
+  end
+
+  subgraph copilot["Copilot mode='empty' + session system_message replacement (Q001: 104 input tok)"]
+    c_sys["System prompt<br/>29 tok (0 extra)"] --> c_sum["Copilot mode=empty (104 input tok)<br/>29 + 26 + 49 = 104"]
+    c_ts["Runtime timestamp prefix<br/>+26 tok"] --> c_sum
+    c_usr["User prompt<br/>49 tok"] --> c_sum
+  end
+
+  d_sum --> delta["Delta = +26 input tokens on every question (100/100)<br/>Tool definitions = 0 tok on both arms"]
+  c_sum --> delta
 ```
 
 | Component / Event Field | `direct_responses` | `copilot_empty` (Logged Verbatim) | Token Count (`Q001`) | Delta |
 |---|---|---|---:|---:|
-| System Prompt (`SystemMessageData.content`) | `instructions=SYSTEM_PROMPT` (`111` chars) | `"Answer concisely and accurately. For coding questions, provide clean Python 3.12+ code and a brief explanation."` (`system_tokens=29`) | `29` vs. `29` | **`0`** |
+| System Prompt (`SystemMessageData.content`) | `instructions=SYSTEM_PROMPT` (`111` chars) | `"Answer concisely and accurately. For coding questions, provide clean Python 3.12+ code and a brief explanation."` (`system_tokens=29` via session `system_message={"mode": "replace", ...}` inside `mode="empty"`) | `29` vs. `29` | **`0`** |
 | Tool Definitions (`SessionUsageInfoData.tool_definitions_tokens`) | Omitted (`0` tools) | `tools={"available_tools": ToolSet(), "definitions": []}` (`_available_tool_count=0`, `_tool_token_count=0`) | `0` vs. `0` | **`0`** |
 | User Prompt Prefix (`UserMessageData.transformed_content`) | None | `"<current_datetime>2026-12-09T17:36:06.941-08:00</current_datetime>\n\n"` prepended before `UserMessageData.content` | `0` vs. `26` | **`+26`** |
 | User Prompt Body (`UserMessageData.content`) | Raw prompt (`Q001`) | Raw prompt (`Q001`) | `49` vs. `49` | **`0`** |
@@ -99,10 +131,23 @@ flowchart LR
 
 ### How to Print Copilot's Transformed Input & Token Breakdown
 
-| Inspection Method | Configuration / Path | Exact Event / JSON Fields Exposed |
-|---|---|---|
-| **1. Live SDK Event Callback** | `session.on(callback)` on `CopilotSession` | `UserMessageData.content` (raw), `UserMessageData.transformed_content` (with `<current_datetime>`), `SystemMessageData.content`, `SessionUsageInfoData(system_tokens, conversation_tokens, tool_definitions_tokens)`, `AssistantUsageData(input_tokens, output_tokens, reasoning_tokens, _tool_token_count)` |
-| **2. Session JSONL & Debug Logs** | `<base_directory>/session-state/<sessionId>/events.jsonl` + `CopilotClient(observability={"log_level": "debug"})` | `user.message.data.transformedContent`, `system.message.data.content`, `session.usage_checkpoint.data.promptCacheBreakState[].models[].{prompt_tokens, tool_tokens, system_segments}`, `RawSessionEventData(messages_snapshot, requestCapture)` |
+There are two ways to inspect the exact prompt Copilot sends and its token usage:
+
+1. **Live during a run (`session.on(handler)`):** Attach an event handler to your `CopilotSession` before sending a message to print both the transformed user prompt (`transformed_content`, which includes the prepended timestamp) and the reported token counts (`input_tokens`, `output_tokens`, `reasoning_tokens`):
+
+```python
+def log_event(event) -> None:
+    data = getattr(event, "data", None)
+    if getattr(data, "transformed_content", None):
+        print("PROMPT:", data.transformed_content)
+    if getattr(data, "input_tokens", None) is not None:
+        print("TOKENS:", data.input_tokens, data.output_tokens, data.reasoning_tokens)
+
+
+session.on(log_event)
+```
+
+2. **Offline after a run (`events.jsonl`):** Every session writes the same transformed prompt and token telemetry as newline-delimited JSON to `<base_directory>/session-state/<sessionId>/events.jsonl` for post-run inspection.
 
 ## 5. Tool & Filesystem Isolation Verification (`Q001`..`Q025` — `25/25 PASS`)
 
