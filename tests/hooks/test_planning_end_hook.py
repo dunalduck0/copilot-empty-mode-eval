@@ -95,57 +95,98 @@ def _write_transcript(path: Path, events: list[dict[str, Any] | str]) -> Path:
     return path
 
 
-def _build_complete_handoff(root: Path, *, use_forward_slashes: bool = False) -> str:
-    artifact_lines = []
-    for rel in validator.PLANNING_ARTIFACTS:
+def _build_handoff_payload(
+    root: Path,
+    *,
+    skill: str = "start-repo",
+    status: str = "designed_not_enforced",
+    use_forward_slashes: bool = False,
+    feature_plans: list[str] | None = None,
+    contracts: list[str] | None = None,
+    invariants: list[str] | None = None,
+    milestones: list[str] | None = None,
+) -> dict[str, Any]:
+    artifacts: dict[str, Any] = {}
+    for key, rel in validator.ARTIFACT_KEY_MAP.items():
         abs_path = str((root / rel).resolve())
         if use_forward_slashes:
             abs_path = abs_path.replace("\\", "/")
-        artifact_lines.append(f"- `{abs_path}`")
+        artifacts[key] = abs_path
+    if feature_plans is not None:
+        artifacts["feature_plans"] = feature_plans
 
-    return "\n".join(
+    return {
+        "skill": skill,
+        "status": status,
+        "artifacts": artifacts,
+        "contracts": ["C-01", "C-02"] if contracts is None else contracts,
+        "invariants": ["A-01"] if invariants is None else invariants,
+        "milestones": ["M-01", "M-02"] if milestones is None else milestones,
+    }
+
+
+def _build_complete_handoff(
+    root: Path,
+    *,
+    skill: str = "start-repo",
+    use_forward_slashes: bool = False,
+    payload_override: dict[str, Any] | None = None,
+    trailing_text: str = "",
+) -> str:
+    payload = (
+        payload_override
+        if payload_override is not None
+        else _build_handoff_payload(
+            root, skill=skill, use_forward_slashes=use_forward_slashes
+        )
+    )
+    json_block = json.dumps(payload, indent=2)
+    body = "\n".join(
         [
-            "### Planning files created",
-            *artifact_lines,
+            "### Planning handoff",
+            "All 5 planning artifacts are synchronized. The architecture is **designed, not enforced**.",
             "",
-            "### Architecture & contracts",
-            "Defined components `core` (`C-01`) and `cli` (`C-02`) with dependency invariant `A-01`.",
-            "",
-            "### Ordered milestones",
-            "- `M-01` (enforcement harness, depends on none) -> `M-02` (core implementation, depends on `M-01`).",
-            "",
-            "### Planned verification commands",
-            "- Run `uv run pytest tests/architecture -q` with positive and negative cases (not yet implemented).",
-            "",
-            "### Enforcement status",
-            "The architecture is **designed, not enforced** until the planned lint/structural tests are implemented, run, and included in the repository gate.",
+            "```planning-handoff-json",
+            json_block,
+            "```",
         ]
     )
+    if trailing_text:
+        return f"{body}\n{trailing_text}"
+    return body
 
 
 def _skill_turn_events(
     skill_name: str,
     final_message: str | None,
     *,
-    via_view: bool = False,
+    activation: str = "skill_tool",
     phase: str | None = "final_answer",
     modified_files: bool = True,
 ) -> list[dict[str, Any]]:
-    events: list[dict[str, Any]] = [
-        {"type": "user.message", "data": {"content": f"Please run {skill_name}"}}
-    ]
-    if via_view:
+    user_data: dict[str, Any] = {"content": f"Please run {skill_name}"}
+    if activation == "slash":
+        user_data["content"] = f"/{skill_name} create initial architecture"
+    elif activation == "skill_context":
+        user_data["transformedContent"] = (
+            f'<skill-context name="{skill_name}">Skill body</skill-context>\n'
+            f"Please run {skill_name}"
+        )
+
+    events: list[dict[str, Any]] = [{"type": "user.message", "data": user_data}]
+
+    if activation == "skill_tool":
         events.append(
             {
                 "type": "tool.execution_start",
                 "data": {
-                    "toolName": "view",
-                    "arguments": {"path": f".github/skills/{skill_name}/SKILL.md"},
+                    "toolName": "skill",
+                    "arguments": {"skill": skill_name},
                 },
             }
         )
         events.append({"type": "tool.execution_complete", "data": {"success": True}})
-    else:
+    elif activation == "skill_event":
         events.append(
             {
                 "type": "skill.invoked",
@@ -197,33 +238,259 @@ class PlanningEndHookTests(unittest.TestCase):
         # Existing 5 artifacts in this repository must pass structural checks.
         self.assertEqual(validator.validate_planning_artifacts(REPO_ROOT), [])
 
-    def test_valid_artifacts_and_complete_handoff_passes(self) -> None:
+    def test_valid_artifacts_and_complete_handoff_passes_for_all_activation_modes(
+        self,
+    ) -> None:
+        for activation, skill_name, forward_slashes, phase in (
+            ("skill_tool", "start-repo", False, "final_answer"),
+            ("skill_event", "plan-feature", True, None),
+            ("slash", "plan-feature", False, "final_answer"),
+            ("skill_context", "start-repo", True, "final_answer"),
+        ):
+            with self.subTest(activation=activation, skill=skill_name):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    _write_valid_artifacts(root)
+                    handoff = _build_complete_handoff(
+                        root, skill=skill_name, use_forward_slashes=forward_slashes
+                    )
+                    transcript = _write_transcript(
+                        root / "events.jsonl",
+                        _skill_turn_events(
+                            skill_name, handoff, activation=activation, phase=phase
+                        ),
+                    )
+                    result = validator.evaluate_hook(
+                        {
+                            "cwd": str(root),
+                            "transcriptPath": str(transcript),
+                            "stopReason": "end_turn",
+                            "stop_hook_active": False,
+                        }
+                    )
+                    self.assertEqual(result, {})
+
+    def test_plain_view_and_file_reads_of_skill_md_do_not_trigger_hook(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            _write_valid_artifacts(root)
-            transcript = _write_transcript(
-                root / "events.jsonl",
-                _skill_turn_events("start-repo", _build_complete_handoff(root)),
-            )
+            # Zero planning files on disk and minimal "Done." reply: must still pass
+            # because only view / powershell read SKILL.md without invoking the skill.
+            events = [
+                {
+                    "type": "user.message",
+                    "data": {"content": "Inspect .github/skills/plan-feature/SKILL.md"},
+                },
+                {
+                    "type": "assistant.message",
+                    "data": {
+                        "content": "",
+                        "toolRequests": [
+                            {
+                                "name": "view",
+                                "arguments": {
+                                    "path": ".github/skills/plan-feature/SKILL.md"
+                                },
+                            },
+                            {
+                                "name": "powershell",
+                                "arguments": {
+                                    "command": "Get-Content .github\\skills\\start-repo\\SKILL.md"
+                                },
+                            },
+                        ],
+                    },
+                },
+                {
+                    "type": "tool.execution_start",
+                    "data": {
+                        "toolName": "view",
+                        "arguments": {"path": ".github/skills/plan-feature/SKILL.md"},
+                    },
+                },
+                {"type": "tool.execution_complete", "data": {"success": True}},
+                {
+                    "type": "tool.execution_start",
+                    "data": {
+                        "toolName": "powershell",
+                        "arguments": {
+                            "command": "Get-Content .github\\skills\\start-repo\\SKILL.md"
+                        },
+                    },
+                },
+                {"type": "tool.execution_complete", "data": {"success": True}},
+                {
+                    "type": "assistant.message",
+                    "data": {"content": "Done.", "phase": "final_answer"},
+                },
+            ]
+            transcript = _write_transcript(root / "events.jsonl", events)
             result = validator.evaluate_hook(
                 {
                     "cwd": str(root),
                     "transcriptPath": str(transcript),
-                    "stopReason": "end_turn",
                     "stop_hook_active": False,
                 }
             )
             self.assertEqual(result, {})
 
-    def test_plan_feature_via_view_and_forward_slash_full_paths_passes(self) -> None:
+    def test_missing_or_malformed_or_non_trailing_handoff_json_blocks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_valid_artifacts(root)
-            handoff = _build_complete_handoff(root, use_forward_slashes=True)
+
+            # 1. Missing planning-handoff-json fence entirely.
+            t_missing = _write_transcript(
+                root / "missing_json.jsonl",
+                _skill_turn_events(
+                    "start-repo",
+                    "Created all 5 planning files. Architecture is designed, not enforced.",
+                ),
+            )
+            r_missing = validator.evaluate_hook(
+                {"cwd": str(root), "transcriptPath": str(t_missing)}
+            )
+            self.assertEqual(r_missing.get("decision"), "block")
+            self.assertIn("```planning-handoff-json", r_missing["reason"])
+            self.assertIn("designed_not_enforced", r_missing["reason"])
+
+            # 2. Malformed JSON inside fence.
+            bad_json_msg = "Summary.\n\n```planning-handoff-json\n{not valid json}\n```"
+            t_malformed = _write_transcript(
+                root / "malformed_json.jsonl",
+                _skill_turn_events("plan-feature", bad_json_msg),
+            )
+            r_malformed = validator.evaluate_hook(
+                {"cwd": str(root), "transcriptPath": str(t_malformed)}
+            )
+            self.assertEqual(r_malformed.get("decision"), "block")
+            self.assertIn("Malformed JSON", r_malformed["reason"])
+
+            # 3. Trailing prose after the planning-handoff-json fence.
+            t_trailing = _write_transcript(
+                root / "trailing.jsonl",
+                _skill_turn_events(
+                    "start-repo",
+                    _build_complete_handoff(
+                        root, skill="start-repo", trailing_text="Extra text after block."
+                    ),
+                ),
+            )
+            r_trailing = validator.evaluate_hook(
+                {"cwd": str(root), "transcriptPath": str(t_trailing)}
+            )
+            self.assertEqual(r_trailing.get("decision"), "block")
+            self.assertIn("very end", r_trailing["reason"])
+
+    def test_relative_paths_inside_handoff_json_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_valid_artifacts(root)
+            payload = _build_handoff_payload(root, skill="start-repo")
+            payload["artifacts"]["agents"] = "AGENTS.md"
+            payload["artifacts"]["verification"] = "docs/verification.md"
             transcript = _write_transcript(
                 root / "events.jsonl",
                 _skill_turn_events(
-                    "plan-feature", handoff, via_view=True, phase=None
+                    "start-repo",
+                    _build_complete_handoff(root, payload_override=payload),
+                ),
+            )
+            result = validator.evaluate_hook(
+                {"cwd": str(root), "transcriptPath": str(transcript)}
+            )
+            self.assertEqual(result.get("decision"), "block")
+            reason = result["reason"]
+            self.assertIn("artifacts.agents", reason)
+            self.assertIn("artifacts.verification", reason)
+            self.assertIn("full absolute path", reason)
+
+    def test_invalid_schema_fields_and_id_lists_block(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_valid_artifacts(root)
+            payload = _build_handoff_payload(
+                root,
+                skill="start-repo",  # mismatches activated plan-feature
+                status="enforced",
+                contracts=["C-1", "bad"],
+                invariants=[],
+                milestones=["M-01", "M-999"],
+            )
+            transcript = _write_transcript(
+                root / "events.jsonl",
+                _skill_turn_events(
+                    "plan-feature",
+                    _build_complete_handoff(root, payload_override=payload),
+                ),
+            )
+            result = validator.evaluate_hook(
+                {"cwd": str(root), "transcriptPath": str(transcript)}
+            )
+            self.assertEqual(result.get("decision"), "block")
+            reason = result["reason"]
+            self.assertIn("planning-handoff-json.skill", reason)
+            self.assertIn("planning-handoff-json.status", reason)
+            self.assertIn("planning-handoff-json.contracts", reason)
+            self.assertIn("planning-handoff-json.invariants", reason)
+            self.assertIn("planning-handoff-json.milestones", reason)
+
+    def test_optional_feature_plans_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_valid_artifacts(root)
+            feature_plan = root / "docs/exec-plans/active/plan-auth.md"
+            feature_plan.write_text("# Feature plan: auth\n", encoding="utf-8")
+
+            # Valid existing absolute feature_plan path passes (with forward slashes).
+            ok_payload = _build_handoff_payload(
+                root,
+                skill="plan-feature",
+                feature_plans=[str(feature_plan.resolve()).replace("\\", "/")],
+            )
+            t_ok = _write_transcript(
+                root / "fp_ok.jsonl",
+                _skill_turn_events(
+                    "plan-feature",
+                    _build_complete_handoff(root, payload_override=ok_payload),
+                ),
+            )
+            self.assertEqual(
+                validator.evaluate_hook({"cwd": str(root), "transcriptPath": str(t_ok)}),
+                {},
+            )
+
+            # Relative, missing, or outside active dir feature_plans fail.
+            bad_payload = _build_handoff_payload(
+                root,
+                skill="plan-feature",
+                feature_plans=[
+                    "docs/exec-plans/active/plan-auth.md",
+                    str((root / "docs/exec-plans/active/plan-missing.md").resolve()),
+                    str((root / "AGENTS.md").resolve()),
+                ],
+            )
+            t_bad = _write_transcript(
+                root / "fp_bad.jsonl",
+                _skill_turn_events(
+                    "plan-feature",
+                    _build_complete_handoff(root, payload_override=bad_payload),
+                ),
+            )
+            res = validator.evaluate_hook({"cwd": str(root), "transcriptPath": str(t_bad)})
+            self.assertEqual(res.get("decision"), "block")
+            self.assertIn("feature_plans[0]", res["reason"])
+            self.assertIn("feature_plans[1]", res["reason"])
+            self.assertIn("feature_plans[2]", res["reason"])
+
+    def test_missing_artifact_blocks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_valid_artifacts(root)
+            (root / "docs/verification.md").unlink()
+            transcript = _write_transcript(
+                root / "events.jsonl",
+                _skill_turn_events(
+                    "start-repo", _build_complete_handoff(root, skill="start-repo")
                 ),
             )
             result = validator.evaluate_hook(
@@ -233,94 +500,30 @@ class PlanningEndHookTests(unittest.TestCase):
                     "stop_hook_active": False,
                 }
             )
-            self.assertEqual(result, {})
-
-    def test_relative_only_paths_in_handoff_blocks(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _write_valid_artifacts(root)
-            relative_handoff = "\n".join(
-                [
-                    "Created all 5 files:",
-                    "- `AGENTS.md`",
-                    "- `ARCHITECTURE.md`",
-                    "- `docs/design-docs/design.md`",
-                    "- `docs/exec-plans/active/plan.md`",
-                    "- `docs/verification.md`",
-                    "Architecture contracts `C-01`, `A-01`; ordered milestones `M-01` -> `M-02` (depends on M-01).",
-                    "Planned verification command: `uv run pytest tests/architecture -q`.",
-                    "The architecture is **designed, not enforced**.",
-                ]
-            )
-            transcript = _write_transcript(
-                root / "events.jsonl",
-                _skill_turn_events("start-repo", relative_handoff),
-            )
-            result = validator.evaluate_hook(
-                {
-                    "cwd": str(root),
-                    "transcriptPath": str(transcript),
-                    "stop_hook_active": False,
-                }
-            )
             self.assertEqual(result.get("decision"), "block")
-            reason = result.get("reason", "")
-            self.assertIn("full absolute file paths", reason)
-            self.assertIn("AGENTS.md", reason)
-            self.assertIn("verification.md", reason)
-
-    def test_partial_full_paths_in_handoff_blocks_missing_one(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _write_valid_artifacts(root)
-            handoff = _build_complete_handoff(root)
-            # Replace only verification.md's full path with a relative path.
-            full_verif = str((root / "docs/verification.md").resolve())
-            handoff = handoff.replace(full_verif, "docs/verification.md")
-            transcript = _write_transcript(
-                root / "events.jsonl",
-                _skill_turn_events("plan-feature", handoff),
+            self.assertIn(
+                "Missing required planning artifact: docs/verification.md",
+                result["reason"],
             )
-            result = validator.evaluate_hook(
-                {
-                    "cwd": str(root),
-                    "transcriptPath": str(transcript),
-                    "stop_hook_active": False,
-                }
-            )
-            self.assertEqual(result.get("decision"), "block")
-            self.assertIn("verification.md", result.get("reason", ""))
-            self.assertNotIn("ARCHITECTURE.md", result.get("reason", ""))
-
-    def test_missing_artifact_blocks(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _write_valid_artifacts(root)
-            (root / "docs/verification.md").unlink()
-            transcript = _write_transcript(
-                root / "events.jsonl",
-                _skill_turn_events("start-repo", _build_complete_handoff(root)),
-            )
-            result = validator.evaluate_hook(
-                {
-                    "cwd": str(root),
-                    "transcriptPath": str(transcript),
-                    "stop_hook_active": False,
-                }
-            )
-            self.assertEqual(result.get("decision"), "block")
-            self.assertIn("Missing required planning artifact: docs/verification.md", result["reason"])
 
     def test_structural_defects_in_artifacts_block(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_valid_artifacts(root)
-            (root / "docs/design-docs/design.md").write_text("# Design\nNo diagram or table.\n", encoding="utf-8")
-            (root / "docs/exec-plans/active/plan.md").write_text("# Plan\nNo headings.\n", encoding="utf-8")
-            (root / "docs/verification.md").write_text("# Verification\nNo table.\n", encoding="utf-8")
+            (root / "docs/design-docs/design.md").write_text(
+                "# Design\nNo diagram or table.\n", encoding="utf-8"
+            )
+            (root / "docs/exec-plans/active/plan.md").write_text(
+                "# Plan\nNo headings.\n", encoding="utf-8"
+            )
+            (root / "docs/verification.md").write_text(
+                "# Verification\nNo table.\n", encoding="utf-8"
+            )
             transcript = _write_transcript(
                 root / "events.jsonl",
-                _skill_turn_events("plan-feature", _build_complete_handoff(root)),
+                _skill_turn_events(
+                    "plan-feature", _build_complete_handoff(root, skill="plan-feature")
+                ),
             )
             result = validator.evaluate_hook(
                 {
@@ -363,39 +566,18 @@ class PlanningEndHookTests(unittest.TestCase):
             t3 = _write_transcript(
                 root / "events_commentary.jsonl",
                 _skill_turn_events(
-                    "plan-feature", _build_complete_handoff(root), phase="commentary"
+                    "plan-feature",
+                    _build_complete_handoff(root, skill="plan-feature"),
+                    phase="commentary",
                 ),
             )
             r3 = validator.evaluate_hook({"cwd": str(root), "transcriptPath": str(t3)})
             self.assertEqual(r3.get("decision"), "block")
             self.assertIn("Silent/empty final assistant response", r3["reason"])
 
-    def test_incomplete_handoff_blocks_missing_sections(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _write_valid_artifacts(root)
-            # Lists full absolute paths, but omits architecture/contracts, milestones, verification, and status.
-            paths_only = "\n".join(
-                f"- {(root / rel).resolve()}" for rel in validator.PLANNING_ARTIFACTS
-            )
-            transcript = _write_transcript(
-                root / "events.jsonl",
-                _skill_turn_events("plan-feature", f"Updated:\n{paths_only}"),
-            )
-            result = validator.evaluate_hook(
-                {"cwd": str(root), "transcriptPath": str(transcript)}
-            )
-            self.assertEqual(result.get("decision"), "block")
-            reason = result["reason"]
-            self.assertIn("architecture and component contract/invariant summary", reason)
-            self.assertIn("ordered milestones", reason)
-            self.assertIn("planned verification commands", reason)
-            self.assertIn("designed, not enforced", reason)
-
     def test_unrelated_turn_passes_immediately(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            # Intentionally create zero planning files and a short/empty response.
             events = [
                 {"type": "user.message", "data": {"content": "What is 2 + 2?"}},
                 {
@@ -412,12 +594,15 @@ class PlanningEndHookTests(unittest.TestCase):
     def test_unrelated_follow_up_turn_after_earlier_skill_turn_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            # Turn 1 invoked start-repo; Turn 2 is an unrelated turn with missing artifacts.
             events = _skill_turn_events("start-repo", "Old turn") + [
+                {
+                    "type": "hook.end",
+                    "data": {"hookType": "agentStop", "output": {}},
+                },
                 {
                     "type": "user.message",
                     "data": {
-                        "content": "Mention .github/skills/start-repo/SKILL.md without reading it."
+                        "content": "Mention .github/skills/start-repo/SKILL.md without invoking it."
                     },
                 },
                 {
@@ -475,59 +660,107 @@ class PlanningEndHookTests(unittest.TestCase):
             )
             self.assertEqual(r_silent.get("decision"), "block")
 
-    def test_loop_guard_prevents_infinite_loop(self) -> None:
+    def test_retry_revalidates_and_caps_at_max_consecutive_blocks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            transcript = _write_transcript(
-                root / "events.jsonl",
-                _skill_turn_events("start-repo", ""),
-            )
-            # First pass without stop_hook_active blocks.
-            first = validator.evaluate_hook(
+            _write_valid_artifacts(root)
+
+            # Attempt 1: incomplete handoff -> block #1.
+            attempt1 = _skill_turn_events("plan-feature", "Done.")
+            t1 = _write_transcript(root / "attempt1.jsonl", attempt1)
+            r1 = validator.evaluate_hook(
                 {
                     "cwd": str(root),
-                    "transcriptPath": str(transcript),
+                    "transcriptPath": str(t1),
                     "stop_hook_active": False,
                 }
             )
-            self.assertEqual(first.get("decision"), "block")
+            self.assertEqual(r1.get("decision"), "block")
 
-            # Continuation pass with stop_hook_active=True allows cleanly.
-            second = validator.evaluate_hook(
-                {
-                    "cwd": str(root),
-                    "transcriptPath": str(transcript),
-                    "stop_hook_active": True,
-                }
-            )
-            self.assertEqual(second, {})
-
-            # Fallback transcript retry counter also prevents infinite loop.
-            blocked_events = _skill_turn_events("start-repo", "") + [
+            # Attempt 2 (stop_hook_active=True, 1 prior block < MAX_CONSECUTIVE_BLOCKS):
+            # Still invalid -> MUST re-validate and block #2 (not blindly allow!).
+            attempt2_bad = attempt1 + [
                 {
                     "type": "hook.end",
-                    "data": {
-                        "hookType": "agentStop",
-                        "output": {"decision": "block", "reason": "attempt 1"},
-                    },
+                    "data": {"hookType": "agentStop", "output": r1},
                 },
                 {
-                    "type": "hook.end",
+                    "type": "user.message",
+                    "data": {"content": r1["reason"]},
+                },
+                {
+                    "type": "assistant.message",
                     "data": {
-                        "hookType": "agentStop",
-                        "output": {"decision": "block", "reason": "attempt 2"},
+                        "content": "Still forgot planning-handoff-json.",
+                        "phase": "final_answer",
                     },
                 },
             ]
-            t_retries = _write_transcript(root / "events_retries.jsonl", blocked_events)
-            third = validator.evaluate_hook(
+            t2_bad = _write_transcript(root / "attempt2_bad.jsonl", attempt2_bad)
+            r2_bad = validator.evaluate_hook(
                 {
                     "cwd": str(root),
-                    "transcriptPath": str(t_retries),
-                    "stop_hook_active": False,
+                    "transcriptPath": str(t2_bad),
+                    "stop_hook_active": True,
                 }
             )
-            self.assertEqual(third, {})
+            self.assertEqual(r2_bad.get("decision"), "block")
+
+            # Attempt 2 fixed -> passes cleanly with {}.
+            attempt2_good = attempt1 + [
+                {
+                    "type": "hook.end",
+                    "data": {"hookType": "agentStop", "output": r1},
+                },
+                {
+                    "type": "user.message",
+                    "data": {"content": r1["reason"]},
+                },
+                {
+                    "type": "assistant.message",
+                    "data": {
+                        "content": _build_complete_handoff(root, skill="plan-feature"),
+                        "phase": "final_answer",
+                    },
+                },
+            ]
+            t2_good = _write_transcript(root / "attempt2_good.jsonl", attempt2_good)
+            r2_good = validator.evaluate_hook(
+                {
+                    "cwd": str(root),
+                    "transcriptPath": str(t2_good),
+                    "stop_hook_active": True,
+                }
+            )
+            self.assertEqual(r2_good, {})
+
+            # Attempt 3 (2 consecutive blocks == MAX_CONSECUTIVE_BLOCKS) -> allows to break loop.
+            attempt3 = attempt2_bad + [
+                {
+                    "type": "hook.end",
+                    "data": {"hookType": "agentStop", "output": r2_bad},
+                },
+                {
+                    "type": "user.message",
+                    "data": {"content": r2_bad["reason"]},
+                },
+                {
+                    "type": "assistant.message",
+                    "data": {
+                        "content": "Still broken on attempt 3.",
+                        "phase": "final_answer",
+                    },
+                },
+            ]
+            t3 = _write_transcript(root / "attempt3.jsonl", attempt3)
+            r3 = validator.evaluate_hook(
+                {
+                    "cwd": str(root),
+                    "transcriptPath": str(t3),
+                    "stop_hook_active": True,
+                }
+            )
+            self.assertEqual(r3, {})
 
     def test_malformed_and_missing_transcript_handled_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -541,9 +774,13 @@ class PlanningEndHookTests(unittest.TestCase):
             )
 
             # Completely corrupt JSONL.
-            corrupt = _write_transcript(root / "corrupt.jsonl", ["{not valid json", "<<<"])
+            corrupt = _write_transcript(
+                root / "corrupt.jsonl", ["{not valid json", "<<<"]
+            )
             self.assertEqual(
-                validator.evaluate_hook({"cwd": str(root), "transcriptPath": str(corrupt)}),
+                validator.evaluate_hook(
+                    {"cwd": str(root), "transcriptPath": str(corrupt)}
+                ),
                 {},
             )
 
@@ -554,7 +791,9 @@ class PlanningEndHookTests(unittest.TestCase):
                 "not json either",
             ]
             mixed = _write_transcript(root / "mixed.jsonl", mixed_events)
-            res = validator.evaluate_hook({"cwd": str(root), "transcriptPath": str(mixed)})
+            res = validator.evaluate_hook(
+                {"cwd": str(root), "transcriptPath": str(mixed)}
+            )
             self.assertEqual(res.get("decision"), "block")
 
     def test_cli_subprocess_stdin_stdout_contract(self) -> None:
@@ -563,7 +802,9 @@ class PlanningEndHookTests(unittest.TestCase):
             _write_valid_artifacts(root)
             transcript = _write_transcript(
                 root / "events.jsonl",
-                _skill_turn_events("start-repo", _build_complete_handoff(root)),
+                _skill_turn_events(
+                    "start-repo", _build_complete_handoff(root, skill="start-repo")
+                ),
             )
             payload = json.dumps(
                 {

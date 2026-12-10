@@ -17,22 +17,20 @@ from typing import Any
 
 TARGET_SKILLS: frozenset[str] = frozenset({"start-repo", "plan-feature"})
 
-PLANNING_ARTIFACTS: tuple[str, ...] = (
-    "AGENTS.md",
-    "ARCHITECTURE.md",
-    "docs/design-docs/design.md",
-    "docs/exec-plans/active/plan.md",
-    "docs/verification.md",
-)
+ARTIFACT_KEY_MAP: dict[str, str] = {
+    "agents": "AGENTS.md",
+    "architecture": "ARCHITECTURE.md",
+    "design": "docs/design-docs/design.md",
+    "plan": "docs/exec-plans/active/plan.md",
+    "verification": "docs/verification.md",
+}
+
+PLANNING_ARTIFACTS: tuple[str, ...] = tuple(ARTIFACT_KEY_MAP.values())
 
 SKILL_FILE_MAP: dict[str, str] = {
     ".github/skills/start-repo/skill.md": "start-repo",
     ".github/skills/plan-feature/skill.md": "plan-feature",
 }
-
-READ_TOOL_NAMES: frozenset[str] = frozenset(
-    {"view", "read", "read_file", "get_file_contents"}
-)
 
 WRITE_TOOL_NAMES: frozenset[str] = frozenset(
     {
@@ -55,20 +53,40 @@ _MILESTONES_HEADING_RE = re.compile(r"^#{1,3}\s+Milestones\b", re.IGNORECASE | r
 _PROGRESS_LOG_HEADING_RE = re.compile(
     r"^#{1,3}\s+Progress\s+log\b", re.IGNORECASE | re.MULTILINE
 )
-_DESIGNED_NOT_ENFORCED_RE = re.compile(
-    r"designed[\s,*_—–:\-\(]+not(?:\s+yet)?\s+enforced", re.IGNORECASE
-)
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:/")
 _SLASH_SKILL_RE = re.compile(r"^/(start-repo|plan-feature)(?:\s|$)")
 _SKILL_CONTEXT_RE = re.compile(
     r"<skill-context[^>]*\b(?:name|skill)=[\"'](start-repo|plan-feature)[\"']"
-    r"|<skill-context[^>]*>[\s\S]{0,300}\.github/skills/(start-repo|plan-feature)/SKILL\.md",
-    re.IGNORECASE,
+    r"|<skill-context[^>]*>(?:(?!</skill-context>).){0,400}\.github[/\\]skills[/\\](start-repo|plan-feature)[/\\]SKILL\.md"
+    r"|<skill-context[^>]*>\s*---\s*name:\s*(start-repo|plan-feature)\b",
+    re.IGNORECASE | re.DOTALL,
 )
-_ARTIFACT_BASENAME_RE = re.compile(
-    r"\b(?:AGENTS|ARCHITECTURE|design|plan|verification)\.md\b",
-    re.IGNORECASE,
+_HANDOFF_JSON_BLOCK_RE = re.compile(
+    r"(?:^|\r?\n)```planning-handoff-json[ \t]*\r?\n(.*?)\r?\n```[ \t]*(?=\r?\n|\Z)",
+    re.DOTALL,
 )
+_CONTRACT_ID_RE = re.compile(r"^C-\d{2}$")
+_INVARIANT_ID_RE = re.compile(r"^A-\d{2}$")
+_MILESTONE_ID_RE = re.compile(r"^M-\d{2}$")
+
+EXPECTED_HANDOFF_SCHEMA_HINT = """Expected trailing fenced block:
+```planning-handoff-json
+{
+  "skill": "start-repo" | "plan-feature",
+  "status": "designed_not_enforced",
+  "artifacts": {
+    "agents": "<full absolute path to AGENTS.md>",
+    "architecture": "<full absolute path to ARCHITECTURE.md>",
+    "design": "<full absolute path to docs/design-docs/design.md>",
+    "plan": "<full absolute path to docs/exec-plans/active/plan.md>",
+    "verification": "<full absolute path to docs/verification.md>",
+    "feature_plans": ["<optional full absolute path(s) to docs/exec-plans/active/plan-<slug>.md>"]
+  },
+  "contracts": ["C-01"],
+  "invariants": ["A-01"],
+  "milestones": ["M-01"]
+}
+```"""
 
 
 def strip_win_extended_prefix(path_str: str) -> str:
@@ -128,12 +146,6 @@ def _skill_from_tool_call(tool_name: str, args: dict[str, Any]) -> str | None:
             val = args.get(key)
             if isinstance(val, str) and val.strip() in TARGET_SKILLS:
                 return val.strip()
-        return None
-    if lower_tool in READ_TOOL_NAMES:
-        for key in ("path", "file_path", "filePath", "target"):
-            matched = _skill_from_path(args.get(key))
-            if matched is not None:
-                return matched
     return None
 
 
@@ -171,36 +183,74 @@ def _is_user_message_event(event: dict[str, Any]) -> bool:
     return False
 
 
+def _is_assistant_message_event(event: dict[str, Any]) -> bool:
+    ev_type = event.get("type")
+    if ev_type == "assistant.message":
+        return True
+    if ev_type is None and event.get("role") == "assistant":
+        return True
+    return False
+
+
+def _agent_stop_hook_decision(event: dict[str, Any]) -> str | None:
+    """Return the hook decision ('block', 'allow', or '') for an agentStop hook.end event, or None."""
+    if event.get("type") != "hook.end":
+        return None
+    data = event.get("data")
+    if not isinstance(data, dict):
+        return None
+    hook_type = str(data.get("hookType") or data.get("hook_type") or "")
+    if hook_type.lower() not in {"agentstop", "stop"}:
+        return None
+    output = data.get("output")
+    if isinstance(output, str):
+        try:
+            output = json.loads(output)
+        except json.JSONDecodeError:
+            output = None
+    if isinstance(output, dict) and isinstance(output.get("decision"), str):
+        return output["decision"]
+    return ""
+
+
+def _is_continuation_user_message(events: list[dict[str, Any]], user_idx: int) -> bool:
+    """Return True when a user.message was injected by a prior agentStop block continuation."""
+    for idx in range(user_idx - 1, -1, -1):
+        prev = events[idx]
+        if _is_user_message_event(prev) or _is_assistant_message_event(prev):
+            return False
+        decision = _agent_stop_hook_decision(prev)
+        if decision is not None:
+            return decision == "block"
+    return False
+
+
 def slice_current_turn(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return events from the latest user message through the end of the transcript."""
-    last_user_idx = -1
-    for idx, event in enumerate(events):
-        if _is_user_message_event(event):
-            last_user_idx = idx
-    if last_user_idx == -1:
-        return list(events)
-    return events[last_user_idx:]
+    """Return events from the latest genuine user message (including hook-driven retries)."""
+    for idx in range(len(events) - 1, -1, -1):
+        if _is_user_message_event(events[idx]) and not _is_continuation_user_message(
+            events, idx
+        ):
+            return events[idx:]
+    return list(events)
+
+
+def slice_latest_attempt(turn_events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return events from the latest user or continuation prompt within the turn."""
+    for idx in range(len(turn_events) - 1, -1, -1):
+        if _is_user_message_event(turn_events[idx]):
+            return turn_events[idx:]
+    return list(turn_events)
 
 
 def count_recent_agent_stop_blocks(events: list[dict[str, Any]]) -> int:
-    """Count trailing consecutive agentStop block decisions as a fallback loop guard."""
+    """Count trailing consecutive agentStop block decisions in the given event sequence."""
     blocks = 0
     for event in reversed(events):
-        if event.get("type") != "hook.end":
+        decision = _agent_stop_hook_decision(event)
+        if decision is None:
             continue
-        data = event.get("data")
-        if not isinstance(data, dict):
-            continue
-        hook_type = str(data.get("hookType") or data.get("hook_type") or "")
-        if hook_type.lower() not in {"agentstop", "stop"}:
-            continue
-        output = data.get("output")
-        if isinstance(output, str):
-            try:
-                output = json.loads(output)
-            except json.JSONDecodeError:
-                output = None
-        if isinstance(output, dict) and output.get("decision") == "block":
+        if decision == "block":
             blocks += 1
         else:
             break
@@ -250,10 +300,17 @@ def detect_activated_skills(turn_events: list[dict[str, Any]]) -> set[str]:
             slash_match = _SLASH_SKILL_RE.match(raw_content)
             if slash_match:
                 activated.add(slash_match.group(1))
-            transformed = _extract_text_content(data.get("transformedContent"))
-            if transformed:
-                for ctx_match in _SKILL_CONTEXT_RE.finditer(transformed):
-                    skill_name = (ctx_match.group(1) or ctx_match.group(2) or "").lower()
+            for text_blob in (
+                raw_content,
+                _extract_text_content(data.get("transformedContent")),
+            ):
+                if not text_blob:
+                    continue
+                for ctx_match in _SKILL_CONTEXT_RE.finditer(text_blob):
+                    skill_name = next(
+                        (g.lower() for g in ctx_match.groups() if g),
+                        "",
+                    )
                     if skill_name in TARGET_SKILLS:
                         activated.add(skill_name)
 
@@ -406,41 +463,43 @@ def validate_planning_artifacts(workspace_root: Path) -> list[str]:
     return issues
 
 
-def _candidate_root_strings(raw_cwd: str, resolved_root: Path) -> list[str]:
-    roots: list[str] = []
-    for candidate in (normalize_slashes(raw_cwd).rstrip("/"), normalize_slashes(str(resolved_root)).rstrip("/")):
-        if candidate and candidate not in roots:
-            roots.append(candidate)
-    return roots
+def _is_absolute_path(path_str: str) -> bool:
+    cleaned = normalize_slashes(path_str)
+    if not cleaned:
+        return False
+    if os.name == "nt":
+        return bool(_WINDOWS_DRIVE_RE.match(cleaned) or cleaned.startswith("//"))
+    return cleaned.startswith("/")
 
 
-def _normalize_text_for_path_search(text: str) -> str:
-    # Convert escaped double backslashes and single backslashes to forward slashes.
-    return re.sub(r"\\+", "/", text)
+def _norm_resolved_path(path: Path) -> str:
+    return os.path.normcase(str(path.resolve()))
 
 
-def _path_present_in_text(normalized_text: str, full_posix_path: str) -> bool:
-    escaped = re.escape(full_posix_path)
-    if _WINDOWS_DRIVE_RE.match(full_posix_path):
-        pattern = rf"(?<![A-Za-z0-9_]){escaped}(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_-])"
-        flags = re.IGNORECASE
-    else:
-        pattern = rf"(?:(?<=file://)|(?<![A-Za-z0-9_./-])){escaped}(?![A-Za-z0-9_/-]|\.[A-Za-z0-9_-])"
-        flags = 0
-    return re.search(pattern, normalized_text, flags) is not None
+def _is_path_under_dir(candidate: Path, parent_dir: Path) -> bool:
+    norm_candidate = Path(_norm_resolved_path(candidate))
+    norm_parent = Path(_norm_resolved_path(parent_dir))
+    return norm_candidate != norm_parent and norm_candidate.is_relative_to(norm_parent)
 
 
-def _strip_artifact_paths(text: str, root_candidates: list[str]) -> str:
-    """Remove artifact file paths so filenames alone do not satisfy section checks."""
-    cleaned = _normalize_text_for_path_search(text)
-    for rel_path in PLANNING_ARTIFACTS:
-        for root in root_candidates:
-            full_path = f"{root}/{rel_path}"
-            flags = re.IGNORECASE if _WINDOWS_DRIVE_RE.match(full_path) else 0
-            cleaned = re.sub(re.escape(full_path), " ", cleaned, flags=flags)
-        cleaned = re.sub(re.escape(rel_path), " ", cleaned, flags=re.IGNORECASE)
-    cleaned = _ARTIFACT_BASENAME_RE.sub(" ", cleaned)
-    return cleaned
+def _validate_id_list(
+    data: dict[str, Any], field_name: str, pattern: re.Pattern[str], label: str
+) -> list[str]:
+    value = data.get(field_name)
+    if not isinstance(value, list) or len(value) == 0:
+        return [
+            f"`planning-handoff-json.{field_name}` must be a non-empty JSON list of {label} strings."
+        ]
+    invalid = [
+        repr(item)
+        for item in value
+        if not isinstance(item, str) or not pattern.match(item)
+    ]
+    if invalid:
+        return [
+            f"`planning-handoff-json.{field_name}` contains invalid {label} entries: {', '.join(invalid)}."
+        ]
+    return []
 
 
 def is_start_repo_existing_artifacts_error(
@@ -478,109 +537,145 @@ def is_start_repo_existing_artifacts_error(
 
 
 def validate_handoff_message(
-    final_message: str, raw_cwd: str, resolved_root: Path
+    final_message: str,
+    raw_cwd: str,
+    resolved_root: Path,
+    activated_skills: set[str],
 ) -> list[str]:
-    """Validate that the final user-facing message is non-silent and includes all Step 6 items."""
+    """Validate that the final user-facing message is non-silent and ends with a valid planning-handoff-json block."""
     if not final_message.strip():
-        expected_paths = ", ".join(str(resolved_root / rel) for rel in PLANNING_ARTIFACTS)
         return [
             "Silent/empty final assistant response detected. Return a visible user-facing Step 6 handoff "
-            f"listing the full absolute paths to all 5 planning artifacts ({expected_paths}), "
-            "architecture/contract summary, ordered milestones/dependencies, planned verification commands, "
-            "and an explicit 'designed, not enforced' status."
+            "ending with a valid fenced ```planning-handoff-json block."
         ]
 
+    trimmed = final_message.rstrip()
+    matches = list(_HANDOFF_JSON_BLOCK_RE.finditer(trimmed))
+    if not matches:
+        return [
+            "Final assistant message must end with a fenced ```planning-handoff-json block."
+        ]
+
+    last_match = matches[-1]
+    if last_match.end() != len(trimmed):
+        return [
+            "The fenced ```planning-handoff-json block must be at the very end of the final assistant message "
+            "(no trailing text after the closing ```)."
+        ]
+
+    raw_json = last_match.group(1).strip()
+    try:
+        parsed = json.loads(raw_json)
+    except json.JSONDecodeError as exc:
+        return [
+            f"Malformed JSON inside ```planning-handoff-json block: {exc.msg} (line {exc.lineno}, column {exc.colno})."
+        ]
+
+    if not isinstance(parsed, dict):
+        return ["`planning-handoff-json` root value must be a JSON object."]
+
     issues: list[str] = []
-    root_candidates = _candidate_root_strings(raw_cwd, resolved_root)
-    normalized_text = _normalize_text_for_path_search(final_message)
 
-    missing_full_paths: list[str] = []
-    for rel_path in PLANNING_ARTIFACTS:
-        found = any(
-            _path_present_in_text(normalized_text, f"{root}/{rel_path}")
-            for root in root_candidates
-        )
-        if not found:
-            missing_full_paths.append(str(resolved_root / rel_path))
-
-    if missing_full_paths:
+    skill_val = parsed.get("skill")
+    if not isinstance(skill_val, str) or skill_val not in activated_skills:
+        expected_skills = ", ".join(sorted(activated_skills))
         issues.append(
-            "Final handoff must list the full absolute file paths on disk (not relative paths only) "
-            f"for all 5 planning artifacts; missing: {', '.join(missing_full_paths)}."
+            f"`planning-handoff-json.skill` must be one of [{expected_skills}], got {skill_val!r}."
         )
 
-    narrative = _strip_artifact_paths(final_message, root_candidates)
-
-    has_arch_summary = bool(
-        re.search(r"\b[AC]-\d{2}\b", narrative)
-        or (
-            re.search(r"\b(architecture|components?)\b", narrative, re.IGNORECASE)
-            and re.search(r"\b(contracts?|invariants?|boundaries)\b", narrative, re.IGNORECASE)
-        )
-    )
-    if not has_arch_summary:
+    status_val = parsed.get("status")
+    if status_val != "designed_not_enforced":
         issues.append(
-            "Final handoff is missing an architecture and component contract/invariant summary (e.g., C-XX / A-XX)."
+            f"`planning-handoff-json.status` must equal 'designed_not_enforced', got {status_val!r}."
         )
 
-    milestone_ids = set(re.findall(r"\bM-\d{2}\b", narrative))
-    has_milestones_word = bool(re.search(r"\bmilestones?\b", narrative, re.IGNORECASE))
-    has_ordering_signal = bool(
-        len(milestone_ids) >= 2
-        or re.search(
-            r"\b(depend(?:s|enc(?:y|ies))?|order(?:ed|ing)?|serial(?:ly)?|first|before|after)\b|->|→",
-            narrative,
-            re.IGNORECASE,
-        )
-    )
-    if not ((milestone_ids or has_milestones_word) and has_ordering_signal):
+    artifacts = parsed.get("artifacts")
+    if not isinstance(artifacts, dict):
         issues.append(
-            "Final handoff is missing ordered milestones (M-0X) and their dependencies."
+            "`planning-handoff-json.artifacts` must be a JSON object containing keys: "
+            + ", ".join(ARTIFACT_KEY_MAP.keys())
+            + "."
         )
+    else:
+        raw_root = Path(strip_win_extended_prefix(raw_cwd))
+        for key, rel_path in ARTIFACT_KEY_MAP.items():
+            raw_val = artifacts.get(key)
+            expected_path = (resolved_root / rel_path).resolve()
+            if not isinstance(raw_val, str) or not raw_val.strip():
+                issues.append(
+                    f"`planning-handoff-json.artifacts.{key}` is missing; expected full absolute path '{expected_path}'."
+                )
+                continue
+            if not _is_absolute_path(raw_val):
+                issues.append(
+                    f"`planning-handoff-json.artifacts.{key}` must be a full absolute path (not relative: {raw_val!r}); expected '{expected_path}'."
+                )
+                continue
+            actual_norm = _norm_resolved_path(Path(normalize_slashes(raw_val)))
+            expected_norms = {
+                _norm_resolved_path(expected_path),
+                _norm_resolved_path(raw_root / rel_path),
+            }
+            if actual_norm not in expected_norms:
+                issues.append(
+                    f"`planning-handoff-json.artifacts.{key}` resolved to '{raw_val}', expected '{expected_path}'."
+                )
 
-    has_verification_word = bool(re.search(r"\bverif(?:y|ication)\b", narrative, re.IGNORECASE))
-    has_command_signal = bool(
-        re.search(
-            r"\b(commands?|negative\s+cases?|pytest|ruff|pyright|lint(?:er)?|uv\s+run|npm|cargo|go\s+test|unittest)\b|`[^`\n]+`",
-            narrative,
-            re.IGNORECASE,
-        )
-    )
-    if not (has_verification_word and has_command_signal):
-        issues.append(
-            "Final handoff is missing planned verification commands / negative cases."
-        )
+        if "feature_plans" in artifacts and artifacts["feature_plans"] is not None:
+            feature_plans = artifacts["feature_plans"]
+            if not isinstance(feature_plans, list):
+                issues.append(
+                    "`planning-handoff-json.artifacts.feature_plans` must be a list of full absolute file paths."
+                )
+            else:
+                active_dir = (resolved_root / "docs" / "exec-plans" / "active").resolve()
+                for idx, fp in enumerate(feature_plans):
+                    if not isinstance(fp, str) or not fp.strip():
+                        issues.append(
+                            f"`planning-handoff-json.artifacts.feature_plans[{idx}]` must be a non-empty absolute path string."
+                        )
+                        continue
+                    if not _is_absolute_path(fp):
+                        issues.append(
+                            f"`planning-handoff-json.artifacts.feature_plans[{idx}]` must be a full absolute path (not relative: {fp!r})."
+                        )
+                        continue
+                    fp_path = Path(normalize_slashes(fp)).resolve()
+                    if not _is_path_under_dir(fp_path, active_dir):
+                        issues.append(
+                            f"`planning-handoff-json.artifacts.feature_plans[{idx}]` ('{fp}') must reside under '{active_dir}'."
+                        )
+                    elif not fp_path.is_file():
+                        issues.append(
+                            f"`planning-handoff-json.artifacts.feature_plans[{idx}]` ('{fp}') does not exist on disk."
+                        )
 
-    if not _DESIGNED_NOT_ENFORCED_RE.search(narrative):
-        issues.append(
-            "Final handoff must state plainly that the architecture/rules are 'designed, not enforced' "
-            "until the planned lint/structural tests are implemented, run, and included in the repository gate."
-        )
+    issues.extend(_validate_id_list(parsed, "contracts", _CONTRACT_ID_RE, "C-XX"))
+    issues.extend(_validate_id_list(parsed, "invariants", _INVARIANT_ID_RE, "A-XX"))
+    issues.extend(_validate_id_list(parsed, "milestones", _MILESTONE_ID_RE, "M-XX"))
 
     return issues
 
 
 def evaluate_hook(payload: dict[str, Any]) -> dict[str, Any]:
     """Evaluate an agentStop hook payload and return `{}` or a block decision."""
-    if payload.get("stop_hook_active") is True or payload.get("stopHookActive") is True:
-        return {}
-
     transcript_path = payload.get("transcriptPath") or payload.get("transcript_path")
     events = load_transcript_events(transcript_path)
     if not events:
         return {}
 
-    if count_recent_agent_stop_blocks(events) >= MAX_CONSECUTIVE_BLOCKS:
+    turn_events = slice_current_turn(events)
+    if count_recent_agent_stop_blocks(turn_events) >= MAX_CONSECUTIVE_BLOCKS:
         return {}
 
-    turn_events = slice_current_turn(events)
     activated_skills = detect_activated_skills(turn_events)
     if not activated_skills:
         return {}
 
     raw_cwd = str(payload.get("cwd") or os.getcwd())
     resolved_root = Path(strip_win_extended_prefix(raw_cwd)).resolve()
-    final_message = extract_final_assistant_message(turn_events)
+    latest_attempt_events = slice_latest_attempt(turn_events)
+    final_message = extract_final_assistant_message(latest_attempt_events)
 
     if is_start_repo_existing_artifacts_error(
         activated_skills, turn_events, resolved_root, final_message
@@ -588,7 +683,9 @@ def evaluate_hook(payload: dict[str, Any]) -> dict[str, Any]:
         return {}
 
     artifact_issues = validate_planning_artifacts(resolved_root)
-    handoff_issues = validate_handoff_message(final_message, raw_cwd, resolved_root)
+    handoff_issues = validate_handoff_message(
+        final_message, raw_cwd, resolved_root, activated_skills
+    )
     all_issues = artifact_issues + handoff_issues
 
     if not all_issues:
@@ -600,6 +697,8 @@ def evaluate_hook(payload: dict[str, Any]) -> dict[str, Any]:
         f"Planning end-hook verification failed for {skills_label}. "
         f"Fix the following before completing the turn:\n{bullet_list}"
     )
+    if handoff_issues:
+        reason = f"{reason}\n\n{EXPECTED_HANDOFF_SCHEMA_HINT}"
     return {"decision": "block", "reason": reason}
 
 
