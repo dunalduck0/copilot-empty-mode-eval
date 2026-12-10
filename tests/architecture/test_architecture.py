@@ -33,8 +33,8 @@ def test_repository_source_tree_passes_architecture_lint() -> None:
     assert main([str(SRC_PACKAGE)]) == 0
 
 
-def test_valid_five_component_fixture_passes_a01_and_a02() -> None:
-    """The complete 5-component valid fixture tree passes both direct and CLI lint."""
+def test_valid_six_component_fixture_passes_a01_and_a02() -> None:
+    """The complete 6-component valid fixture tree passes both direct and CLI lint."""
     violations = lint_package(VALID_FIXTURE)
     assert violations == []
 
@@ -130,8 +130,79 @@ def test_invalid_vendor_sdk_leak_fixture_fails_with_a02_diagnostic() -> None:
     assert "docs/design-docs/design.md" in completed.stderr
 
 
+def test_invalid_copilot_default_cross_import_fixture_fails_with_a02_diagnostic() -> None:
+    """Cross-imports involving `providers.copilot_default` fail with `A-02` diagnostics."""
+    fixture = INVALID_FIXTURES / "copilot_default_cross_import"
+    violations = lint_package(fixture)
+    assert len(violations) == 4
+
+    locations = {(violation.file_path, violation.line) for violation in violations}
+    assert locations == {
+        ("providers/copilot_empty.py", 3),
+        ("providers/direct_responses.py", 3),
+        ("providers/copilot_default.py", 3),
+        ("providers/copilot_default.py", 4),
+    }
+    for violation in violations:
+        _assert_diagnostic_contract(violation, "A-02")
+        assert "violating provider mutual isolation" in violation.message
+
+    completed = subprocess.run(
+        [sys.executable, str(LINTER_SCRIPT), str(fixture)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 1
+    assert "providers/copilot_empty.py:3: [A-02]" in completed.stderr
+    assert "providers/direct_responses.py:3: [A-02]" in completed.stderr
+    assert "providers/copilot_default.py:3: [A-02]" in completed.stderr
+    assert "providers/copilot_default.py:4: [A-02]" in completed.stderr
+    assert "Fix:" in completed.stderr
+    assert "docs/design-docs/design.md" in completed.stderr
+
+
+def test_invalid_copilot_default_vendor_sdk_leak_fixture_fails_with_a02_diagnostic() -> None:
+    """`openai` and `azure.identity` imports in `providers.copilot_default` fail `A-02`."""
+    fixture = INVALID_FIXTURES / "copilot_default_vendor_sdk_leak"
+    violations = lint_package(fixture)
+    assert len(violations) == 2
+
+    locations = {(violation.file_path, violation.line) for violation in violations}
+    assert locations == {
+        ("providers/copilot_default.py", 3),
+        ("providers/copilot_default.py", 4),
+    }
+    for violation in violations:
+        _assert_diagnostic_contract(violation, "A-02")
+
+    completed = subprocess.run(
+        [sys.executable, str(LINTER_SCRIPT), str(fixture)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 1
+    assert "providers/copilot_default.py:3: [A-02]" in completed.stderr
+    assert "providers/copilot_default.py:4: [A-02]" in completed.stderr
+    assert "Fix:" in completed.stderr
+    assert "docs/design-docs/design.md" in completed.stderr
+
+
+def test_invalid_copilot_default_reverse_layer_import_fixture_fails_with_a01_diagnostic() -> None:
+    """`providers.copilot_default` importing `cli` fails with an `A-01` diagnostic."""
+    fixture = INVALID_FIXTURES / "copilot_default_reverse_layer_import"
+    violations = lint_package(fixture)
+    assert len(violations) == 1
+
+    violation = violations[0]
+    _assert_diagnostic_contract(violation, "A-01")
+    assert violation.file_path == "providers/copilot_default.py"
+    assert violation.line == 3
+
+
 def test_vendor_sdk_cross_adapter_imports_fail_with_a02(tmp_path: Path) -> None:
-    """`direct_responses` importing `copilot` or `copilot_empty` importing `openai` fails `A-02`."""
+    """Wrong-owner vendor SDK imports across all three provider adapters fail `A-02`."""
     pkg = tmp_path / "empty_mode_eval"
     providers = pkg / "providers"
     providers.mkdir(parents=True)
@@ -139,9 +210,16 @@ def test_vendor_sdk_cross_adapter_imports_fail_with_a02(tmp_path: Path) -> None:
     (providers / "__init__.py").write_text('"""Providers."""\n', encoding="utf-8")
     (providers / "direct_responses.py").write_text("import copilot\n", encoding="utf-8")
     (providers / "copilot_empty.py").write_text("import openai\n", encoding="utf-8")
+    (providers / "copilot_default.py").write_text("import azure.identity\n", encoding="utf-8")
 
     violations = lint_package(tmp_path)
-    assert len(violations) == 2
+    assert len(violations) == 3
+    by_file = {violation.file_path: violation for violation in violations}
+    assert set(by_file) == {
+        "providers/direct_responses.py",
+        "providers/copilot_empty.py",
+        "providers/copilot_default.py",
+    }
     for violation in violations:
         _assert_diagnostic_contract(violation, "A-02")
         assert violation.line == 1

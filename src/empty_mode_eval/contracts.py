@@ -1,10 +1,10 @@
-"""Typed 1-round execution contracts, consumed token usage, and Provider protocol (`C-01`)."""
+"""Typed execution contracts, consumed tokens, tool-call observability, and Provider (`C-01`)."""
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Final, Literal, Protocol, runtime_checkable
+from typing import Final, Literal, Protocol, cast, runtime_checkable
 
 ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh"]
 ContextTier = Literal["default", "long_context"]
@@ -30,9 +30,17 @@ def _validate_consumed_token_count(field_name: str, value: object) -> None:
         raise ValueError(f"{field_name} must be a non-negative int or None.")
 
 
+def _validate_tool_calls(value: object) -> None:
+    if not isinstance(value, tuple):
+        raise ValueError("tool_calls must be a tuple of non-blank strings.")
+    for item in cast(tuple[object, ...], value):
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError("tool_calls must contain only non-blank strings.")
+
+
 @dataclass(frozen=True)
 class ExecutionRequest:
-    """Immutable 1-round prompt and parity parameters passed to each provider (`C-01`)."""
+    """Immutable prompt and 3-way parity parameters passed to each provider (`C-01`)."""
 
     prompt: str
     system_prompt: str | None
@@ -73,7 +81,7 @@ class TokenUsage:
 
 @dataclass(frozen=True)
 class ExecutionResult:
-    """Single-round execution output, latency, and consumed token telemetry (`C-01`)."""
+    """Execution output, latency, consumed token telemetry, and observed tool calls (`C-01`)."""
 
     provider_name: str
     model: str
@@ -81,6 +89,7 @@ class ExecutionResult:
     finish_reason: str | None
     usage: TokenUsage
     elapsed_ms: float
+    tool_calls: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.provider_name.strip():
@@ -93,6 +102,7 @@ class ExecutionResult:
             or self.elapsed_ms < 0.0
         ):
             raise ValueError("elapsed_ms must be a finite number >= 0.")
+        _validate_tool_calls(self.tool_calls)
         object.__setattr__(self, "elapsed_ms", float(self.elapsed_ms))
 
 
@@ -102,10 +112,10 @@ class ProviderError(Exception):
 
 @runtime_checkable
 class Provider(Protocol):
-    """Protocol implemented by both 1-round evaluation providers (`C-01`)."""
+    """Protocol implemented by all three evaluation providers (`C-01`)."""
 
     def execute(self, request: ExecutionRequest) -> ExecutionResult:
-        """Execute a single round for `request` and return its `ExecutionResult`."""
+        """Execute one evaluation round or turn for `request` and return its `ExecutionResult`."""
         ...
 
 
