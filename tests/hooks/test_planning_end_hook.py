@@ -338,14 +338,8 @@ class PlanningEndHookTests(unittest.TestCase):
                 if agent_name == "plan-feature":
                     self.assertIn("plan-<slug>.md", body)
 
-        # Existing 5 artifacts in this repository must pass structural checks
-        # (legacy status/milestone lines on main are cleaned in a separate docs PR).
-        structural_issues = [
-            issue
-            for issue in validator.validate_planning_artifacts(REPO_ROOT)
-            if "must stay timeless" not in issue
-        ]
-        self.assertEqual(structural_issues, [])
+        # Existing 5 artifacts in this repository must pass all checks unfiltered.
+        self.assertEqual(validator.validate_planning_artifacts(REPO_ROOT), [])
 
     def test_agent_resolution_and_unrelated_turns_never_trigger(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -724,6 +718,12 @@ class PlanningEndHookTests(unittest.TestCase):
     def test_timeless_spec_status_headers_and_milestone_ids_block(self) -> None:
         negative_cases = (
             ("ARCHITECTURE.md", "# Architecture\n\nOwner: Mei   Status: proposed\n", "Status:"),
+            ("ARCHITECTURE.md", "# Architecture\n\nStatus: blocked\n", "Status:"),
+            (
+                "ARCHITECTURE.md",
+                "# Architecture\n\nOwner: Mei   Status: v1 implemented\n",
+                "Status:",
+            ),
             (
                 "ARCHITECTURE.md",
                 "# Architecture\n\n**Enforcement status: not implemented.**\n",
@@ -747,6 +747,12 @@ class PlanningEndHookTests(unittest.TestCase):
                 "M-01",
             ),
             ("AGENTS.md", f"{VALID_AGENTS_MD}\n- **Status:** draft\n", "Status:"),
+            ("AGENTS.md", f"{VALID_AGENTS_MD}\n| Status: archived |\n", "Status:"),
+            # Unclosed or mismatched code fences must not hide violations.
+            ("AGENTS.md", f"{VALID_AGENTS_MD}\n```text\nStatus: draft\n~~~\n", "Status:"),
+            ("AGENTS.md", f"{VALID_AGENTS_MD}\n~~~text\nM-01\n```\n", "M-01"),
+            ("AGENTS.md", f"{VALID_AGENTS_MD}\n~~~~text\nM-01\n~~~\n", "M-01"),
+            ("AGENTS.md", f"{VALID_AGENTS_MD}\n```text\nStatus: blocked\n", "Status:"),
         )
         for rel, content, expected in negative_cases:
             with self.subTest(rel=rel, expected=expected), tempfile.TemporaryDirectory() as tmp:
@@ -772,13 +778,17 @@ class PlanningEndHookTests(unittest.TestCase):
             (root / "AGENTS.md").write_text(
                 VALID_AGENTS_MD
                 + "\nSee docs/exec-plans/active/plan.md for execution status and milestones.\n"
-                + "Never confuse ITEM-01 or ARM-01 identifiers with milestone IDs.\n",
+                + "The health endpoint may return status: ok when ready.\n"
+                + "Never confuse ITEM-01 or ARM-01 identifiers with milestone IDs.\n"
+                + "~~~text\nStatus: draft\nM-01\n~~~\n"
+                + "~~~~text\n~~~\nStatus: blocked\nM-02\n~~~~\n",
                 encoding="utf-8",
             )
             (root / "docs/design-docs/design.md").write_text(
                 VALID_DESIGN_MD
                 + "\nExits with HTTP status: 200 or status code 2 on failure.\n"
-                + '```json\n{"status": "completed", "id": "M-01"}\n```\n',
+                + '```json\n{"status": "completed", "id": "M-01"}\n```\n'
+                + "````markdown\n```\nStatus: proposed\nM-03\n```\n````\n",
                 encoding="utf-8",
             )
             (root / "docs/exec-plans/active/plan.md").write_text(

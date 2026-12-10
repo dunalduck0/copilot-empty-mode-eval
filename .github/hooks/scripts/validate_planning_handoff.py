@@ -39,15 +39,10 @@ WRITE_TOOLS = frozenset(
     }
 )
 MAX_CONSECUTIVE_BLOCKS = 2
-_CODE_FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
+_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})([^\r\n]*)$")
+_FENCE_CLOSE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
 _STATUS_HEADER_RE = re.compile(
-    r"(?:^[ \t]*(?:[-*+][ \t]+)?|[ \t]{2,}|[|][ \t]*)[*_]*(?:Enforcement\s+)?Status[*_]*\s*:"
-    r"[*_]*\s*[*_]*(?:proposed|draft|not\s+implemented|implemented|enforced|pending|approved|"
-    r"completed|in\s+progress|planned|not\s+run|passed|failed)\b",
-    re.I | re.M,
-)
-_ENFORCEMENT_STATUS_RE = re.compile(
-    r"(?:^[ \t]*(?:[-*+][ \t]+)?|[ \t]{2,}|[|][ \t]*)[*_]*Enforcement\s+status[*_]*\s*:",
+    r"(?:^[ \t]*(?:(?:[-*+]|>)[ \t]+)?|[ \t]{2,}|[|][ \t]*)[*_]*(?:Enforcement\s+)?Status[*_]*\s*:",
     re.I | re.M,
 )
 _MILESTONE_ID_RE = re.compile(r"(?<![A-Za-z0-9_-])M-\d{2}(?![A-Za-z0-9_-])")
@@ -179,6 +174,33 @@ def _extract_final_message(turn: list[dict[str, Any]]) -> str:
     )
 
 
+def _strip_code_fences(text: str) -> str:
+    """Strip properly closed CommonMark backtick or tilde fenced code blocks."""
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    i, n = 0, len(lines)
+    while i < n:
+        if m := _FENCE_OPEN_RE.match(lines[i].rstrip("\r\n")):
+            fence, info = m.group(1), m.group(2)
+            if not (fence[0] == "`" and "`" in info):
+                close_idx = next(
+                    (
+                        j
+                        for j in range(i + 1, n)
+                        if (cm := _FENCE_CLOSE_RE.match(lines[j].rstrip("\r\n")))
+                        and cm.group(1)[0] == fence[0]
+                        and len(cm.group(1)) >= len(fence)
+                    ),
+                    None,
+                )
+                if close_idx is not None:
+                    i = close_idx + 1
+                    continue
+        out.append(lines[i])
+        i += 1
+    return "".join(out)
+
+
 def validate_planning_artifacts(root: Path) -> list[str]:
     issues, contents = [], {}
     for rel in ARTIFACT_KEY_MAP.values():
@@ -233,8 +255,8 @@ def validate_planning_artifacts(root: Path) -> list[str]:
     for rel in TIMELESS_SPECS:
         if rel not in contents:
             continue
-        prose = _CODE_FENCE_RE.sub("", contents[rel])
-        if _STATUS_HEADER_RE.search(prose) or _ENFORCEMENT_STATUS_RE.search(prose):
+        prose = _strip_code_fences(contents[rel])
+        if _STATUS_HEADER_RE.search(prose):
             issues.append(
                 f"{rel} must stay timeless and must not contain 'Status:' or "
                 "'Enforcement status:' lines; track status only in docs/exec-plans/active/plan.md."
