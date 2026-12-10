@@ -1,6 +1,6 @@
 # Empty-mode vs. direct Azure deployment vs. Copilot default mode evaluation design
 
-Owner: Mei (@dunalduck0)   Status: M-01..M-07 implemented and enforced; M-08 C-06/A-05 CLI update designed, not yet enforced
+Owner: Mei (@dunalduck0)
 
 ## Purpose and scope
 
@@ -66,7 +66,7 @@ tests/
     invalid/
 ```
 
-`pyproject.toml`, `uv.lock`, `.gitignore`, and `.github/workflows/ci.yml` were created in `M-01`–`M-04` and maintained through `M-07` in `docs/exec-plans/active/plan.md`; `M-08` updates `src/empty_mode_eval/cli.py` and `tests/unit/test_cli.py`.
+Repository packaging, lockfile, ignore rules, and CI workflow live in `pyproject.toml`, `uv.lock`, `.gitignore`, and `.github/workflows/ci.yml`. See `docs/exec-plans/active/plan.md` for active milestones and execution status.
 
 ## Component diagram
 
@@ -122,7 +122,7 @@ Every node in the diagram above uses the exact `Component` name from the unified
 | `A-04` | **Strict consumed-only `TokenUsage`, tool-call observability, and boundary parsing:** `TokenUsage` contains only actual consumed tokens (`input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`), never configuration or limit fields. Missing telemetry fields remain `None` (never coerced to `0`), and negative, boolean, or malformed token counts raise typed errors (`ValueError` / `ProviderError`). `ExecutionResult.tool_calls` holds only immutable non-blank observed tool names (`tuple[str, ...]`) and rejects blank or non-string entries with `ValueError`. | Unit tests in `tests/unit/test_contracts.py`, `tests/unit/test_direct_responses.py`, `tests/unit/test_copilot_empty.py`, and `tests/unit/test_copilot_default.py`. |
 | `A-05` | **Redaction and offline verification isolation:** `EMPTY_MODE_EVAL_AZURE_BASE_URL`, `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT`, and credential material stay local and never appear in `repr(RuntimeConfig)`, `ConfigurationError`, `ProviderError`, stdout, stderr, logs, or committed files across all three providers and `cli`. Unit tests, architecture tests, `uv run empty-mode-eval check`, and `.github/workflows/ci.yml` remain strictly offline/mocked and never make live network or SDK calls. | Unit tests in `tests/unit/test_config.py`, `tests/unit/test_direct_responses.py`, `tests/unit/test_copilot_empty.py`, `tests/unit/test_copilot_default.py`, and `tests/unit/test_cli.py`, plus `uv run empty-mode-eval check` and `.github/workflows/ci.yml`. |
 
-The v1 5-component checks (`tools/architecture_lint.py`, `tests/architecture/test_architecture.py`, and `.github/workflows/ci.yml`) were built first in `M-01` and run through `M-04`; the 6-component 3-way checks (`A-01`..`A-05` and `C-01`..`C-06`) were expanded first in `M-05` and verified through `M-07`. The `M-08` `C-06`/`A-05` CLI update is designed, not yet enforced, and must run the full offline verification gate (`uv run empty-mode-eval check`, architecture linter, structural tests, and unit tests) on `M-08` and every pull request. `design.md` describes intent only and is not enforcement.
+The offline verification gate (`uv run empty-mode-eval check`, `tools/architecture_lint.py`, `tests/architecture/test_architecture.py`, unit tests, and `.github/workflows/ci.yml`) enforces `A-01`..`A-05` and `C-01`..`C-06` and runs repeatedly on every milestone and pull request. `design.md` describes intent only and is not enforcement; see `docs/exec-plans/active/plan.md` for current execution status.
 
 ## Configuration and local environment handling
 
