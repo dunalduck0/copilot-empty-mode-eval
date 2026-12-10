@@ -1,6 +1,6 @@
 # Implementation plan: Copilot SDK 3-way empty-mode evaluation
 
-Owner: Mei (@dunalduck0)   Created: 2026-12-07   Updated: 2026-12-10   Status: approved
+Owner: Mei (@dunalduck0)   Created: 2026-12-07   Updated: 2026-12-10   Status: completed
 
 ## Goal
 
@@ -117,3 +117,5 @@ uv build
 - 2026-12-10 M-07 DONE — gate: pass — verified: A-01, A-02, A-03, A-04, A-05, C-01, C-02, C-03, C-04, C-05, C-06 — commands: uv sync --locked, uv run ruff format --check ., uv run ruff check ., uv run pyright, uv run python tools/architecture_lint.py, uv run pytest tests/architecture -q, uv run pytest tests/unit -q, uv run empty-mode-eval check, uv build — notes: All milestones M-01..M-07 and offline repository verification gates pass; plan completed.
 - 2026-12-10 PLAN UPDATED IN PLACE — added incremental milestone `M-08` (depending on `M-07`) to remove the `--live` CLI parameter from `empty-mode-eval compare` so `compare [--prompt TEXT] [--system-prompt TEXT] [--repetitions N]` executes directly while preserving all `A-05` redaction invariants and strictly offline/mocked unit tests, architecture tests, `uv run empty-mode-eval check`, and `.github/workflows/ci.yml`; synchronized `C-06`, `A-05`, CLI references, and verification cases across all 5 core planning artifacts and confirmed `README.md` contains no `--live` reference. Status: draft awaiting user approval (`M-08`; `M-01`..`M-07` done).
 - 2026-12-10 PLANNER APPROVED — revision c02c2a913857b97d6c67615027844f783973923d
+- 2026-12-10 M-08 STARTED — dunalduck0-implement-m08-code-feature
+- 2026-12-10 M-08 DONE — gate: pass — verified: A-01, A-02, A-03, A-04, A-05, C-01, C-02, C-03, C-04, C-05, C-06 — commands: uv sync --locked, uv run ruff format --check ., uv run ruff check ., uv run pyright, uv run python tools/architecture_lint.py, uv run pytest tests/architecture -q, uv run pytest tests/unit -q, uv run empty-mode-eval check, uv build — notes: Removed `--live` option and guard from `empty-mode-eval compare`; verified exit code `2` on removed `--live` and unrecognized/invalid flags before config/provider loading, direct mocked 3-way `compare` execution, and full `A-05` redaction; all milestones M-01..M-08 and offline repository verification gates pass; plan completed.

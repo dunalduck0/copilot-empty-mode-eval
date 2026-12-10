@@ -215,13 +215,6 @@ def _run_validate_config() -> int:
 
 
 def _run_compare(args: argparse.Namespace) -> int:
-    if not bool(args.live):
-        print(
-            "Error: 'empty-mode-eval compare' requires '--live' before invoking live providers.",
-            file=sys.stderr,
-        )
-        return 2
-
     repetitions: int = int(args.repetitions)
     if repetitions < 1:
         print("Error: '--repetitions' must be an integer >= 1.", file=sys.stderr)
@@ -331,12 +324,6 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=1,
         help="Number of sequential 3-way repetitions to execute (>= 1).",
-    )
-    compare_parser.add_argument(
-        "--live",
-        action="store_true",
-        default=False,
-        help="Explicitly authorize live Azure and Copilot SDK requests.",
     )
 
     subparsers.add_parser(
