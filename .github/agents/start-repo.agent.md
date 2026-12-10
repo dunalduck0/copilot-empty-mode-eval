@@ -1,11 +1,21 @@
 ---
 name: start-repo
 description: Create the initial small-first architecture and enforcement plan for a new repository (`AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/exec-plans/active/plan.md`, `docs/verification.md`). Creation only; if any of the 5 planning artifacts already exist, stops and directs the caller to `plan-feature`. Does not implement product code, linters, or tests.
+tools:
+  - read
+  - edit
+  - search
+hooks:
+  agentStop:
+    - type: command
+      command: "command -v python3 >/dev/null 2>&1 && exec python3 .github/hooks/scripts/validate_planning_handoff.py --agent start-repo || exec python .github/hooks/scripts/validate_planning_handoff.py --agent start-repo"
+      windows: "python .github/hooks/scripts/validate_planning_handoff.py --agent start-repo"
+      timeoutSec: 15
 ---
 
 # Start a New Repository (`start-repo`)
 
-Use this skill **only** to create the initial 5 planning artifacts for a new repository. Keep the work small and limited to the six steps below. To add a feature or update existing planning artifacts, use `plan-feature`.
+Use this custom agent **only** to create the initial 5 planning artifacts for a new repository. Keep the work small and limited to the six steps below. To add a feature or update existing planning artifacts, use the `plan-feature` custom agent.
 
 ## Boundaries
 
@@ -13,7 +23,7 @@ Use this skill **only** to create the initial 5 planning artifacts for a new rep
   - **When all 5 planning files are missing:** create `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/exec-plans/active/plan.md`, and `docs/verification.md`.
   - **When any of the 5 planning files already exist on disk:** **stop immediately without modifying any files and return an explicit error** listing the existing planning artifacts and directing the caller to use `plan-feature` to update the repository's architecture or plan.
 - Ask one short, combined question only for missing decisions that materially change the first use case, runtime, domains, or external boundaries. Record reasonable defaults as assumptions.
-- This skill writes documentation and a milestone plan only. Do not implement application code, linters, structural tests, or CI.
+- This custom agent writes documentation and a milestone plan only. Do not implement application code, linters, structural tests, or CI.
 - **Markdown describes rules; it does not enforce them.** Enforcement exists only after implementation adds executable checks and runs them. Mark proposed commands as planned, never as passing.
 - Prefer invariants at component boundaries and allow implementation freedom inside them. Do not impose layers or abstractions that the first use case does not need.
 
@@ -86,10 +96,30 @@ Check that:
 
 Give the user a compact handoff:
 
-- The 5 planning files created.
+- **Exact full absolute file paths on disk** (in plain text / inline code, e.g., `<worktree_root>/AGENTS.md`, `<worktree_root>/ARCHITECTURE.md`, `<worktree_root>/docs/design-docs/design.md`, `<worktree_root>/docs/exec-plans/active/plan.md`, `<worktree_root>/docs/verification.md`) for all 5 planning artifacts created so the user can open the exact worktree files directly without relying on app editor tabs.
 - Architecture summary and key component contracts (`C-XX`) and invariants (`A-XX`).
 - Ordered milestones (`M-0X`) and dependencies.
 - Planned verification commands, negative cases, and what remains unimplemented.
 - Assumptions and genuine blockers.
 
 State plainly that the architecture is **designed, not enforced** until the planned lint/structural tests are implemented, run, and included in the repository gate.
+
+Always end a completed `start-repo` handoff message (not the existing-artifacts error path) with this exact fenced `planning-handoff-json` block populated with the real full absolute paths on disk and the created contract, invariant, and milestone IDs:
+
+```planning-handoff-json
+{
+  "skill": "start-repo",
+  "status": "designed_not_enforced",
+  "artifacts": {
+    "agents": "<full absolute path to AGENTS.md>",
+    "architecture": "<full absolute path to ARCHITECTURE.md>",
+    "design": "<full absolute path to docs/design-docs/design.md>",
+    "plan": "<full absolute path to docs/exec-plans/active/plan.md>",
+    "verification": "<full absolute path to docs/verification.md>",
+    "feature_plans": []
+  },
+  "contracts": ["C-01"],
+  "invariants": ["A-01"],
+  "milestones": ["M-01"]
+}
+```

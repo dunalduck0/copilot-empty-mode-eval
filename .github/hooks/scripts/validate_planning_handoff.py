@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Copilot agentStop hook validator for start-repo and plan-feature skills.
+"""Copilot agentStop / subagentStop hook validator for start-repo and plan-feature custom agents.
 
-Reads the agentStop JSON payload from stdin and writes either `{}` (allow) or
+Reads the hook JSON payload from stdin and writes either `{}` (allow) or
 `{"decision": "block", "reason": "..."}` to stdout, always exiting 0.
 Zero external dependencies (Python 3.12+ standard library only).
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -15,7 +16,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-TARGET_SKILLS: frozenset[str] = frozenset({"start-repo", "plan-feature"})
+TARGET_AGENTS: frozenset[str] = frozenset({"start-repo", "plan-feature"})
 
 ARTIFACT_KEY_MAP: dict[str, str] = {
     "agents": "AGENTS.md",
@@ -26,11 +27,6 @@ ARTIFACT_KEY_MAP: dict[str, str] = {
 }
 
 PLANNING_ARTIFACTS: tuple[str, ...] = tuple(ARTIFACT_KEY_MAP.values())
-
-SKILL_FILE_MAP: dict[str, str] = {
-    ".github/skills/start-repo/skill.md": "start-repo",
-    ".github/skills/plan-feature/skill.md": "plan-feature",
-}
 
 WRITE_TOOL_NAMES: frozenset[str] = frozenset(
     {
@@ -54,15 +50,6 @@ _PROGRESS_LOG_HEADING_RE = re.compile(
     r"^#{1,3}\s+Progress\s+log\b", re.IGNORECASE | re.MULTILINE
 )
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:/")
-_SLASH_SKILL_RE = re.compile(r"^/(start-repo|plan-feature)(?:\s|$)")
-_SKILL_CONTEXT_RE = re.compile(
-    r"^<skill-context\b[^>]*\b(?:name|skill)=[\"'](start-repo|plan-feature)[\"'][^>]*>"
-    r"|^<skill-context\b[^>]*>(?:(?!</skill-context>).){0,400}"
-    r"(?:Base directory for this skill:[^\r\n]*[/\\]\.github[/\\]skills[/\\](start-repo|plan-feature)\b"
-    r"|\r?\n---\r?\nname:\s*(start-repo|plan-feature)\b)"
-    r"[\s\S]*?</skill-context>",
-    re.IGNORECASE | re.MULTILINE,
-)
 _HANDOFF_JSON_BLOCK_RE = re.compile(
     r"(?:^|\r?\n)```planning-handoff-json[ \t]*\r?\n(.*?)\r?\n```[ \t]*(?=\r?\n|\Z)",
     re.DOTALL,
@@ -104,17 +91,32 @@ def normalize_slashes(path_str: str) -> str:
     return cleaned.replace("\\", "/")
 
 
-def _parse_args_dict(raw_args: Any) -> dict[str, Any]:
-    if isinstance(raw_args, dict):
-        return raw_args
-    if isinstance(raw_args, str):
-        try:
-            parsed = json.loads(raw_args)
-            if isinstance(parsed, dict):
-                return parsed
-        except json.JSONDecodeError:
-            return {}
-    return {}
+def resolve_target_agent(
+    payload: dict[str, Any], cli_agent: str | None = None
+) -> str | None:
+    """Resolve the active planning custom agent from --agent CLI arg or hook payload."""
+    if isinstance(cli_agent, str):
+        candidate = cli_agent.strip()
+        if candidate in TARGET_AGENTS:
+            return candidate
+        if candidate:
+            return None
+
+    for key in ("agent_name", "agentName", "agent_type", "agentType"):
+        raw_val = payload.get(key)
+        if isinstance(raw_val, str):
+            candidate = raw_val.strip()
+            if candidate in TARGET_AGENTS:
+                return candidate
+    return None
+
+
+def extract_payload_assistant_message(payload: dict[str, Any]) -> str | None:
+    """Return the direct assistant message from subagentStop/Stop payloads when present."""
+    for key in ("last_assistant_message", "response"):
+        if key in payload and isinstance(payload[key], str):
+            return payload[key].strip()
+    return None
 
 
 def _extract_text_content(content: Any) -> str:
@@ -129,26 +131,6 @@ def _extract_text_content(content: Any) -> str:
                 parts.append(item["text"])
         return "\n".join(parts)
     return ""
-
-
-def _skill_from_path(path_value: Any) -> str | None:
-    if not isinstance(path_value, str) or not path_value.strip():
-        return None
-    norm = normalize_slashes(path_value).lower().rstrip("/")
-    for suffix, skill_name in SKILL_FILE_MAP.items():
-        if norm == suffix or norm.endswith("/" + suffix):
-            return skill_name
-    return None
-
-
-def _skill_from_tool_call(tool_name: str, args: dict[str, Any]) -> str | None:
-    lower_tool = tool_name.strip().lower()
-    if lower_tool == "skill":
-        for key in ("skill", "name", "skillName"):
-            val = args.get(key)
-            if isinstance(val, str) and val.strip() in TARGET_SKILLS:
-                return val.strip()
-    return None
 
 
 def load_transcript_events(transcript_path: str | None) -> list[dict[str, Any]]:
@@ -195,14 +177,14 @@ def _is_assistant_message_event(event: dict[str, Any]) -> bool:
 
 
 def _agent_stop_hook_decision(event: dict[str, Any]) -> str | None:
-    """Return the hook decision ('block', 'allow', or '') for an agentStop hook.end event, or None."""
+    """Return the hook decision ('block', 'allow', or '') for an agentStop/subagentStop hook.end event, or None."""
     if event.get("type") != "hook.end":
         return None
     data = event.get("data")
     if not isinstance(data, dict):
         return None
     hook_type = str(data.get("hookType") or data.get("hook_type") or "")
-    if hook_type.lower() not in {"agentstop", "stop"}:
+    if hook_type.lower() not in {"agentstop", "subagentstop", "stop"}:
         return None
     output = data.get("output")
     if isinstance(output, str):
@@ -246,7 +228,7 @@ def slice_latest_attempt(turn_events: list[dict[str, Any]]) -> list[dict[str, An
 
 
 def count_recent_agent_stop_blocks(events: list[dict[str, Any]]) -> int:
-    """Count trailing consecutive agentStop block decisions in the given event sequence."""
+    """Count trailing consecutive agentStop/subagentStop block decisions in the given event sequence."""
     blocks = 0
     for event in reversed(events):
         decision = _agent_stop_hook_decision(event)
@@ -257,73 +239,6 @@ def count_recent_agent_stop_blocks(events: list[dict[str, Any]]) -> int:
         else:
             break
     return blocks
-
-
-def detect_activated_skills(turn_events: list[dict[str, Any]]) -> set[str]:
-    """Detect whether start-repo or plan-feature was invoked in the current turn."""
-    activated: set[str] = set()
-    for event in turn_events:
-        ev_type = event.get("type")
-        data = event.get("data") if isinstance(event.get("data"), dict) else {}
-
-        if isinstance(ev_type, str) and ev_type.startswith("skill."):
-            for key in ("name", "skill", "skillName"):
-                val = data.get(key) or event.get(key)
-                if isinstance(val, str) and val.strip() in TARGET_SKILLS:
-                    activated.add(val.strip())
-            source_val = data.get("source") or event.get("source")
-            if isinstance(source_val, str) and source_val.startswith("skill-"):
-                candidate = source_val[len("skill-") :].strip()
-                if candidate in TARGET_SKILLS:
-                    activated.add(candidate)
-            for key in ("path", "skillPath"):
-                matched = _skill_from_path(data.get(key) or event.get(key))
-                if matched is not None:
-                    activated.add(matched)
-            prefix_val = _extract_text_content(data.get("prefix"))
-            if prefix_val:
-                for ctx_match in _SKILL_CONTEXT_RE.finditer(prefix_val):
-                    skill_name = next((g.lower() for g in ctx_match.groups() if g), "")
-                    if skill_name in TARGET_SKILLS:
-                        activated.add(skill_name)
-
-        elif ev_type == "tool.execution_start":
-            tool_name = str(data.get("toolName") or data.get("name") or "")
-            args = _parse_args_dict(data.get("arguments"))
-            matched = _skill_from_tool_call(tool_name, args)
-            if matched is not None:
-                activated.add(matched)
-
-        elif ev_type == "assistant.message":
-            tool_requests = data.get("toolRequests")
-            if isinstance(tool_requests, list):
-                for req in tool_requests:
-                    if not isinstance(req, dict):
-                        continue
-                    tool_name = str(req.get("name") or req.get("toolName") or "")
-                    args = _parse_args_dict(req.get("arguments"))
-                    matched = _skill_from_tool_call(tool_name, args)
-                    if matched is not None:
-                        activated.add(matched)
-
-        elif _is_user_message_event(event):
-            raw_content = _extract_text_content(
-                data.get("content") if data else event.get("content")
-            ).strip()
-            slash_match = _SLASH_SKILL_RE.match(raw_content)
-            if slash_match:
-                activated.add(slash_match.group(1))
-            transformed = _extract_text_content(data.get("transformedContent"))
-            if transformed:
-                for ctx_match in _SKILL_CONTEXT_RE.finditer(transformed):
-                    skill_name = next(
-                        (g.lower() for g in ctx_match.groups() if g),
-                        "",
-                    )
-                    if skill_name in TARGET_SKILLS:
-                        activated.add(skill_name)
-
-    return activated
 
 
 def turn_modified_files(turn_events: list[dict[str, Any]]) -> bool:
@@ -512,13 +427,13 @@ def _validate_id_list(
 
 
 def is_start_repo_existing_artifacts_error(
-    activated_skills: set[str],
+    target_agent: str,
     turn_events: list[dict[str, Any]],
     workspace_root: Path,
     final_message: str,
 ) -> bool:
     """Allow start-repo when it stops cleanly with an existing-artifacts error directing to plan-feature."""
-    if activated_skills != {"start-repo"}:
+    if target_agent != "start-repo":
         return False
     if not final_message.strip():
         return False
@@ -549,7 +464,7 @@ def validate_handoff_message(
     final_message: str,
     raw_cwd: str,
     resolved_root: Path,
-    activated_skills: set[str],
+    target_agent: str,
 ) -> list[str]:
     """Validate that the final user-facing message is non-silent and ends with a valid planning-handoff-json block."""
     if not final_message.strip():
@@ -586,10 +501,9 @@ def validate_handoff_message(
     issues: list[str] = []
 
     skill_val = parsed.get("skill")
-    if not isinstance(skill_val, str) or skill_val not in activated_skills:
-        expected_skills = ", ".join(sorted(activated_skills))
+    if not isinstance(skill_val, str) or skill_val != target_agent:
         issues.append(
-            f"`planning-handoff-json.skill` must be one of [{expected_skills}], got {skill_val!r}."
+            f"`planning-handoff-json.skill` must equal '{target_agent}', got {skill_val!r}."
         )
 
     status_val = parsed.get("status")
@@ -666,44 +580,52 @@ def validate_handoff_message(
     return issues
 
 
-def evaluate_hook(payload: dict[str, Any]) -> dict[str, Any]:
-    """Evaluate an agentStop hook payload and return `{}` or a block decision."""
+def evaluate_hook(
+    payload: dict[str, Any], *, agent: str | None = None
+) -> dict[str, Any]:
+    """Evaluate an agentStop or subagentStop hook payload and return `{}` or a block decision."""
+    target_agent = resolve_target_agent(payload, cli_agent=agent)
+    if target_agent is None:
+        return {}
+
     transcript_path = payload.get("transcriptPath") or payload.get("transcript_path")
     events = load_transcript_events(transcript_path)
-    if not events:
+    turn_events = slice_current_turn(events) if events else []
+
+    if turn_events and count_recent_agent_stop_blocks(turn_events) >= MAX_CONSECUTIVE_BLOCKS:
+        return {}
+    if not events and payload.get("stop_hook_active") is True:
         return {}
 
-    turn_events = slice_current_turn(events)
-    if count_recent_agent_stop_blocks(turn_events) >= MAX_CONSECUTIVE_BLOCKS:
-        return {}
-
-    activated_skills = detect_activated_skills(turn_events)
-    if not activated_skills:
+    direct_message = extract_payload_assistant_message(payload)
+    if direct_message is not None:
+        final_message = direct_message
+    elif events:
+        latest_attempt_events = slice_latest_attempt(turn_events)
+        final_message = extract_final_assistant_message(latest_attempt_events)
+    else:
         return {}
 
     raw_cwd = str(payload.get("cwd") or os.getcwd())
     resolved_root = Path(strip_win_extended_prefix(raw_cwd)).resolve()
-    latest_attempt_events = slice_latest_attempt(turn_events)
-    final_message = extract_final_assistant_message(latest_attempt_events)
 
     if is_start_repo_existing_artifacts_error(
-        activated_skills, turn_events, resolved_root, final_message
+        target_agent, turn_events, resolved_root, final_message
     ):
         return {}
 
     artifact_issues = validate_planning_artifacts(resolved_root)
     handoff_issues = validate_handoff_message(
-        final_message, raw_cwd, resolved_root, activated_skills
+        final_message, raw_cwd, resolved_root, target_agent
     )
     all_issues = artifact_issues + handoff_issues
 
     if not all_issues:
         return {}
 
-    skills_label = ", ".join(sorted(activated_skills))
     bullet_list = "\n".join(f"- {issue}" for issue in all_issues)
     reason = (
-        f"Planning end-hook verification failed for {skills_label}. "
+        f"Planning end-hook verification failed for {target_agent}. "
         f"Fix the following before completing the turn:\n{bullet_list}"
     )
     if handoff_issues:
@@ -711,7 +633,21 @@ def evaluate_hook(payload: dict[str, Any]) -> dict[str, Any]:
     return {"decision": "block", "reason": reason}
 
 
-def main() -> int:
+def parse_cli_agent(argv: list[str] | None = None) -> str | None:
+    """Parse optional --agent CLI argument without ever aborting the hook."""
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--agent", default=None)
+    try:
+        known, _unknown = parser.parse_known_args(argv)
+    except SystemExit:
+        return None
+    if isinstance(known.agent, str) and known.agent.strip():
+        return known.agent.strip()
+    return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    cli_agent = parse_cli_agent(argv)
     try:
         raw_input = sys.stdin.read()
         payload = json.loads(raw_input) if raw_input.strip() else {}
@@ -722,7 +658,7 @@ def main() -> int:
         return 0
 
     try:
-        result = evaluate_hook(payload)
+        result = evaluate_hook(payload, agent=cli_agent)
     except Exception:
         result = {}
 

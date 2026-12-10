@@ -1,6 +1,6 @@
 ---
 name: implement-plan
-description: Implement milestones or tasks from an execution plan in docs/exec-plans/active/ written by start-repo or plan-feature. Covers loading context, file ownership, starting from a failing check, running and observing the app, review, progress logging, merging, and closing the plan, all without asking the user questions. Use when asked to implement a milestone (M-0X) or task (T-0X), execute a plan, build a wave, or pick up a milestone/task.
+description: Implement milestones or tasks from an execution plan in docs/exec-plans/active/ written by the `start-repo` or `plan-feature` custom agent. Covers loading context, file ownership, starting from a failing check, running and observing the app, review, progress logging, merging, and closing the plan, all without asking the user questions. Use when asked to implement a milestone (M-0X) or task (T-0X), execute a plan, build a wave, or pick up a milestone/task.
 ---
 
 # Implement a Plan
@@ -52,7 +52,7 @@ Open a file only when its row applies.
 | "Execute the plan" | Every milestone (`M-01`, `M-02`, ...) or wave in ascending order, following the plan's `Execution policy`; same-branch serial milestones need no per-milestone merge. |
 | Final milestone / integration task | S1–S2, `closing-the-plan.md` steps 1–6, S6–S10, then its step 7. |
 | Lightweight plan (one milestone/task) | S1–S9, `closing-the-plan.md` steps 4–6, S10, then its step 7. |
-| No plan, the plan is still unapproved draft, or the plan has open questions | Stop. Say that an approved plan from `start-repo` or `plan-feature` is needed. Do not plan or ask questions yourself. |
+| No plan, the plan is still unapproved draft, or the plan has open questions | Stop. Say that an approved plan from the `start-repo` or `plan-feature` custom agent is needed. Do not plan or ask questions yourself. |
 
 Before starting a milestone/task: every prerequisite in its **Depends on** has a `DONE` line in the `Progress log` on the base branch. If not, stop that milestone/task and say so in your final message.
 
@@ -85,7 +85,7 @@ A `BLOCKER:` belongs in the plan's local `Progress log`. Do not create a separat
 ### S3. Start from a failing check
 - **Enforcement harness milestone (`M-01` or harness task):** create both valid fixtures that pass and invalid fixtures that violate each architecture/dependency rule (`A-XX`), plus structural tests asserting that the linter passes on valid fixtures and fails on each invalid fixture with a diagnostic naming the rule ID (`A-XX`), file/line location, and remediation.
 - **Component / contract milestones (`M-02`+ or feature/fix tasks):** write the positive and negative unit/structural tests mapped to the milestone's `C-XX` contracts and `A-XX` invariants in `docs/verification.md` first; they MUST fail before implementation. Every `C-XX` and `A-XX` covered by the milestone must have both positive and negative test coverage matching `docs/verification.md`.
-- **Bug fixes (when `plan-feature` specifies a fix):** reproduce the failure first and write a failing regression test before changing implementation code.
+- **Bug fixes (when the `plan-feature` custom agent specifies a fix):** reproduce the failure first and write a failing regression test before changing implementation code.
 - **Docs-only changes:** run the doc or architecture check named in `docs/verification.md`.
 
 ### S4. Implement
