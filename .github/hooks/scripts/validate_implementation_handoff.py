@@ -324,7 +324,7 @@ def validate_handoff_message(final_msg: str, raw_cwd: str, root: Path, agent: st
         not isinstance(b, str) or not b.strip() for b in blockers_val
     ):
         issues.append("`implementation-handoff-json.blockers` must be a list of non-empty strings.")
-    elif status in {"blocked", "needs_approved_plan"} and not blockers_val:
+    elif status in ("blocked", "needs_approved_plan") and not blockers_val:
         issues.append(
             f"`implementation-handoff-json.blockers` must be non-empty when status is '{status}'."
         )
