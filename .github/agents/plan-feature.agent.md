@@ -1,11 +1,22 @@
 ---
 name: plan-feature
 description: Add a feature or update the architecture and execution plan in an existing repository initialized by `start-repo`. Synchronizes `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/exec-plans/active/plan.md` (updating in place for small changes or creating a focused `docs/exec-plans/active/plan-<slug>.md` linked from `plan.md` for a brand-new feature), and `docs/verification.md` together. Writes no product code, linters, or tests. For a brand-new repository with no planning files, use `start-repo`.
+tools:
+  - read
+  - edit
+  - search
+target: github-copilot
+hooks:
+  Stop:
+    - type: command
+      command: "command -v python3 >/dev/null 2>&1 && exec python3 .github/hooks/scripts/validate_planning_handoff.py --agent plan-feature || exec python .github/hooks/scripts/validate_planning_handoff.py --agent plan-feature"
+      windows: "python .github/hooks/scripts/validate_planning_handoff.py --agent plan-feature"
+      timeout: 15
 ---
 
 # Plan a Feature or Architecture Change (`plan-feature`)
 
-Use this skill to add a feature, fix, or architecture/requirement change in an existing repository initialized by `start-repo`. Keep the work limited to the six steps below. For a brand-new repository with no planning artifacts, use `start-repo`.
+Use this custom agent to add a feature, fix, or architecture/requirement change in an existing repository initialized by `start-repo`. Keep the work limited to the six steps below. For a brand-new repository with no planning artifacts, use the `start-repo` custom agent.
 
 ## Boundaries
 
@@ -18,7 +29,7 @@ Use this skill to add a feature, fix, or architecture/requirement change in an e
     - **Brand-new feature or larger addition:** create a separate focused `docs/exec-plans/active/plan-<slug>.md` containing that feature's goal, ordered `M-0X` milestones, and `Progress log`, and add a short reference link to `docs/exec-plans/active/plan-<slug>.md` in `docs/exec-plans/active/plan.md` so `plan.md` never grows into a giant file — while still updating `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, and `docs/verification.md` in place so all artifacts stay consistent.
   - **Prune superseded artifacts across all planning files:** When any component, contract (`C-XX`), architecture rule (`A-XX`), CLI flag, env var, or data field is removed or renamed, remove or update every reference to it across `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/exec-plans/active/plan.md` (and any `plan-<slug>.md`), and `docs/verification.md` so zero stale references remain.
 - Ask one short, combined question only for missing decisions that materially change user-visible behavior, runtime, component boundaries, or external contracts. Record reasonable defaults as assumptions.
-- This skill writes documentation and a milestone plan only. Do not implement application code, linters, structural tests, or CI.
+- This custom agent writes documentation and a milestone plan only. Do not implement application code, linters, structural tests, or CI.
 - **Markdown describes rules; it does not enforce them.** Enforcement exists only after implementation adds or updates executable checks and runs them. Mark proposed commands as planned, never as passing.
 - Prefer invariants at component boundaries and allow implementation freedom inside them.
 
@@ -109,7 +120,7 @@ Always end a completed `plan-feature` handoff message with this exact fenced `pl
 
 ```planning-handoff-json
 {
-  "skill": "plan-feature",
+  "agent": "plan-feature",
   "status": "designed_not_enforced",
   "artifacts": {
     "agents": "<full absolute path to AGENTS.md>",
