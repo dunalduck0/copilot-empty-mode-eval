@@ -56,10 +56,12 @@ _PROGRESS_LOG_HEADING_RE = re.compile(
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:/")
 _SLASH_SKILL_RE = re.compile(r"^/(start-repo|plan-feature)(?:\s|$)")
 _SKILL_CONTEXT_RE = re.compile(
-    r"<skill-context[^>]*\b(?:name|skill)=[\"'](start-repo|plan-feature)[\"']"
-    r"|<skill-context[^>]*>(?:(?!</skill-context>).){0,400}\.github[/\\]skills[/\\](start-repo|plan-feature)[/\\]SKILL\.md"
-    r"|<skill-context[^>]*>\s*---\s*name:\s*(start-repo|plan-feature)\b",
-    re.IGNORECASE | re.DOTALL,
+    r"^<skill-context\b[^>]*\b(?:name|skill)=[\"'](start-repo|plan-feature)[\"'][^>]*>"
+    r"|^<skill-context\b[^>]*>(?:(?!</skill-context>).){0,400}"
+    r"(?:Base directory for this skill:[^\r\n]*[/\\]\.github[/\\]skills[/\\](start-repo|plan-feature)\b"
+    r"|\r?\n---\r?\nname:\s*(start-repo|plan-feature)\b)"
+    r"[\s\S]*?</skill-context>",
+    re.IGNORECASE | re.MULTILINE,
 )
 _HANDOFF_JSON_BLOCK_RE = re.compile(
     r"(?:^|\r?\n)```planning-handoff-json[ \t]*\r?\n(.*?)\r?\n```[ \t]*(?=\r?\n|\Z)",
@@ -269,10 +271,21 @@ def detect_activated_skills(turn_events: list[dict[str, Any]]) -> set[str]:
                 val = data.get(key) or event.get(key)
                 if isinstance(val, str) and val.strip() in TARGET_SKILLS:
                     activated.add(val.strip())
+            source_val = data.get("source") or event.get("source")
+            if isinstance(source_val, str) and source_val.startswith("skill-"):
+                candidate = source_val[len("skill-") :].strip()
+                if candidate in TARGET_SKILLS:
+                    activated.add(candidate)
             for key in ("path", "skillPath"):
                 matched = _skill_from_path(data.get(key) or event.get(key))
                 if matched is not None:
                     activated.add(matched)
+            prefix_val = _extract_text_content(data.get("prefix"))
+            if prefix_val:
+                for ctx_match in _SKILL_CONTEXT_RE.finditer(prefix_val):
+                    skill_name = next((g.lower() for g in ctx_match.groups() if g), "")
+                    if skill_name in TARGET_SKILLS:
+                        activated.add(skill_name)
 
         elif ev_type == "tool.execution_start":
             tool_name = str(data.get("toolName") or data.get("name") or "")
@@ -300,13 +313,9 @@ def detect_activated_skills(turn_events: list[dict[str, Any]]) -> set[str]:
             slash_match = _SLASH_SKILL_RE.match(raw_content)
             if slash_match:
                 activated.add(slash_match.group(1))
-            for text_blob in (
-                raw_content,
-                _extract_text_content(data.get("transformedContent")),
-            ):
-                if not text_blob:
-                    continue
-                for ctx_match in _SKILL_CONTEXT_RE.finditer(text_blob):
+            transformed = _extract_text_content(data.get("transformedContent"))
+            if transformed:
+                for ctx_match in _SKILL_CONTEXT_RE.finditer(transformed):
                     skill_name = next(
                         (g.lower() for g in ctx_match.groups() if g),
                         "",

@@ -333,6 +333,39 @@ class PlanningEndHookTests(unittest.TestCase):
             )
             self.assertEqual(result, {})
 
+    def test_prose_mentioning_skill_context_and_skill_md_path_does_not_trigger(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prompt = (
+                "Update the validator:\n"
+                "- `<skill-context>` injection for `start-repo` / `plan-feature`.\n"
+                "- Do NOT trigger when reading `.github/skills/plan-feature/SKILL.md` with `view`."
+            )
+            events = [
+                {
+                    "type": "user.message",
+                    "data": {
+                        "content": prompt,
+                        "transformedContent": prompt,
+                    },
+                },
+                {
+                    "type": "assistant.message",
+                    "data": {"content": "Updated validator.", "phase": "final_answer"},
+                },
+            ]
+            transcript = _write_transcript(root / "events.jsonl", events)
+            result = validator.evaluate_hook(
+                {
+                    "cwd": str(root),
+                    "transcriptPath": str(transcript),
+                    "stop_hook_active": False,
+                }
+            )
+            self.assertEqual(result, {})
+
     def test_missing_or_malformed_or_non_trailing_handoff_json_blocks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
