@@ -149,6 +149,8 @@ def test_direct_responses_execute_maps_request_and_omits_context_length_paramete
         "max_context_tokens",
         "max_output_tokens",
         "max_tokens",
+        "tools",
+        "tool_choice",
     ):
         assert forbidden_key not in create_kwargs
 
@@ -158,6 +160,7 @@ def test_direct_responses_execute_maps_request_and_omits_context_length_paramete
     assert result.response_text == "READY"
     assert result.finish_reason == "completed"
     assert result.elapsed_ms >= 0.0
+    assert result.tool_calls == ()
     assert result.usage == TokenUsage(
         input_tokens=120,
         output_tokens=30,

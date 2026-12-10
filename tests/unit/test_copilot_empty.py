@@ -13,6 +13,7 @@ from copilot.session_events import (
     AssistantUsageData,
     SessionErrorData,
     SessionEventType,
+    ToolExecutionStartData,
     UserMessageData,
 )
 
@@ -187,6 +188,7 @@ def test_copilot_empty_execute_uses_builtin_endpoint_empty_mode_and_zero_tools(
     assert result.response_text == "READY"
     assert result.finish_reason == "stop"
     assert result.elapsed_ms >= 0.0
+    assert result.tool_calls == ()
     assert result.usage == TokenUsage(
         input_tokens=95,
         output_tokens=24,
@@ -670,6 +672,134 @@ def test_copilot_empty_execute_rejects_session_error_even_when_assistant_message
     err_text = str(exc_info.value)
     assert "session error" in err_text.lower()
     assert SYNTHETIC_TOKEN_MARKER not in err_text
+    assert SYNTHETIC_DEPLOYMENT_MARKER not in err_text
+    assert exc_info.value.__cause__ is None
+    assert exc_info.value.__context__ is None
+
+
+def test_copilot_empty_execute_records_observed_tool_call_events_in_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`CopilotEmptyProvider` observes and records `tool.execution_start` events (`C-04`)."""
+
+    class UnexpectedToolSession:
+        def __init__(self) -> None:
+            self._handlers: list[Callable[[Any], None]] = []
+
+        def on(self, handler: Callable[[Any], None]) -> Callable[[], None]:
+            self._handlers.append(handler)
+            return lambda: None
+
+        async def send_and_wait(self, _prompt: str, *, timeout: float = 60.0) -> Any:
+            _ = timeout
+            events = [
+                SimpleNamespace(
+                    type=SessionEventType.TOOL_EXECUTION_START,
+                    data=ToolExecutionStartData(tool_call_id="call-1", tool_name="glob"),
+                ),
+                SimpleNamespace(
+                    type="tool.execution_start",
+                    data=SimpleNamespace(tool_name="view"),
+                ),
+                SimpleNamespace(
+                    type=SessionEventType.ASSISTANT_MESSAGE,
+                    data=AssistantMessageData(content="Observed tools.", message_id="msg-1"),
+                ),
+            ]
+            for event in events:
+                for handler in list(self._handlers):
+                    handler(event)
+            return events[-1]
+
+        async def disconnect(self) -> None:
+            return None
+
+    class FakeCopilotClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeCopilotClient:
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+        async def create_session(self, **_kwargs: Any) -> UnexpectedToolSession:
+            return UnexpectedToolSession()
+
+    monkeypatch.setattr(copilot_mod, "CopilotClient", FakeCopilotClient)
+
+    provider = CopilotEmptyProvider(_make_config())
+    result = provider.execute(_make_request())
+
+    assert result.tool_calls == ("glob", "view")
+
+
+@pytest.mark.parametrize(
+    "bad_tool_event",
+    [
+        SimpleNamespace(
+            type=SessionEventType.TOOL_EXECUTION_START,
+            data=SimpleNamespace(tool_name=""),
+        ),
+        SimpleNamespace(
+            type=SessionEventType.TOOL_EXECUTION_START,
+            data=SimpleNamespace(tool_name="   "),
+        ),
+        SimpleNamespace(
+            type="tool.execution_start",
+            data=SimpleNamespace(tool_name=42),
+        ),
+        SimpleNamespace(
+            type="tool.execution_start",
+            data=None,
+        ),
+    ],
+)
+def test_copilot_empty_execute_rejects_malformed_tool_call_events(
+    monkeypatch: pytest.MonkeyPatch,
+    bad_tool_event: Any,
+) -> None:
+    """Malformed `tool.execution_start` events raise sanitized `ProviderError` (`A-04`, `A-05`)."""
+
+    class BadToolSession:
+        def __init__(self) -> None:
+            self._handlers: list[Callable[[Any], None]] = []
+
+        def on(self, handler: Callable[[Any], None]) -> Callable[[], None]:
+            self._handlers.append(handler)
+            return lambda: None
+
+        async def send_and_wait(self, _prompt: str, *, timeout: float = 60.0) -> Any:
+            _ = timeout
+            for handler in list(self._handlers):
+                handler(bad_tool_event)
+            return SimpleNamespace(data=SimpleNamespace(content="READY", output_tokens=None))
+
+        async def disconnect(self) -> None:
+            return None
+
+    class FakeCopilotClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeCopilotClient:
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+        async def create_session(self, **_kwargs: Any) -> BadToolSession:
+            return BadToolSession()
+
+    monkeypatch.setattr(copilot_mod, "CopilotClient", FakeCopilotClient)
+
+    provider = CopilotEmptyProvider(_make_config(model=SYNTHETIC_DEPLOYMENT_MARKER))
+    with pytest.raises(ProviderError) as exc_info:
+        provider.execute(_make_request())
+
+    err_text = str(exc_info.value)
+    assert SYNTHETIC_URL_MARKER not in err_text
     assert SYNTHETIC_DEPLOYMENT_MARKER not in err_text
     assert exc_info.value.__cause__ is None
     assert exc_info.value.__context__ is None
