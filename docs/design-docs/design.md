@@ -1,6 +1,6 @@
 # Empty-mode vs. direct Azure deployment vs. Copilot default mode evaluation design
 
-Owner: Mei (@dunalduck0)   Status: v1 implemented (M-01..M-04); v2 3-way expansion proposed, not yet enforced (M-05..M-07)
+Owner: Mei (@dunalduck0)   Status: implemented and enforced (M-01..M-07)
 
 ## Purpose and scope
 

@@ -1,6 +1,6 @@
 # Implementation plan: Copilot SDK 3-way empty-mode evaluation
 
-Owner: Mei (@dunalduck0)   Created: 2026-12-07   Updated: 2026-12-10   Status: v1 (M-01..M-04) implemented; v2 3-way expansion (M-05..M-07) approved
+Owner: Mei (@dunalduck0)   Created: 2026-12-07   Updated: 2026-12-10   Status: completed
 
 ## Goal
 
@@ -106,3 +106,5 @@ uv build
 - 2026-12-10 M-05 DONE — gate: pass — verified: A-01, A-02, A-03, A-04, C-01, C-02 — commands: uv sync --locked, uv run python tools/architecture_lint.py, uv run pytest tests/architecture -q, uv run pytest tests/unit -q, uv run ruff format --check ., uv run ruff check ., uv run pyright, uv run empty-mode-eval check, uv build — notes: none
 - 2026-12-10 M-06 STARTED — dunalduck0-implement-m-06
 - 2026-12-10 M-06 DONE — gate: pass — verified: A-01, A-02, A-03, A-04, A-05, C-03, C-04, C-05 — commands: uv sync --locked, uv run python tools/architecture_lint.py, uv run pytest tests/architecture -q, uv run pytest tests/unit -q, uv run ruff format --check ., uv run ruff check ., uv run pyright, uv run empty-mode-eval check, uv build — notes: DECISION: `microsoft-copilot-sdk==2.0.6` requires explicit `mode: Literal["coding-agent", "empty"]` on `CopilotClient.__init__`, so `CopilotDefaultProvider` passes `mode="coding-agent"` (Copilot CLI-like default agentic mode, never `"empty"`) and `permissions={"on_request": PermissionHandler.approve_all}` so headless `send_and_wait` built-in tool calls do not block waiting for an interactive permission RPC, and aggregates consumed `TokenUsage` across multi-step `assistant.usage` events while preserving `None` for any field omitted by all events; enforced via `tests/unit/test_copilot_default.py`.
+- 2026-12-10 M-07 STARTED — dunalduck0-implement-m-07
+- 2026-12-10 M-07 DONE — gate: pass — verified: A-01, A-02, A-03, A-04, A-05, C-01, C-02, C-03, C-04, C-05, C-06 — commands: uv sync --locked, uv run ruff format --check ., uv run ruff check ., uv run pyright, uv run python tools/architecture_lint.py, uv run pytest tests/architecture -q, uv run pytest tests/unit -q, uv run empty-mode-eval check, uv build — notes: All milestones M-01..M-07 and offline repository verification gates pass; plan completed.
