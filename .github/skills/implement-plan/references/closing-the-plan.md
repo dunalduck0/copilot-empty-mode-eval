@@ -1,8 +1,8 @@
 # Closing the plan
 
-For the final milestone (`M-0X`) of a `plan-new-repo-v2` plan, an integration task, or the single task of a lightweight plan. Section 1 of `SKILL.md` gives the order of these steps relative to S1–S10.
+For the final milestone (`M-0X`) of a `start-repo` / `plan-feature` plan, an integration task, or the single task of a lightweight plan. Section 1 of `SKILL.md` gives the order of these steps relative to S1–S10.
 
-When closing, you may also update `docs/exec-plans/active/plan.md` (`Status` and `Progress log`) and `docs/design-docs/design.md` (`Status`, when all milestones and verification gates are implemented and passing).
+When closing, you may also update `docs/exec-plans/active/plan.md` (or the active `docs/exec-plans/active/plan-<slug>.md` referenced by `plan.md`: `Status` and `Progress log`) and `docs/design-docs/design.md` (`Status`, when all milestones and verification gates are implemented and passing).
 
 1. Every prior milestone (`M-01`, `M-02`, ...) or task (`T-01`, ...) has a `DONE` line in `docs/exec-plans/active/plan.md`. A `BLOCKER:` is open until a later `PLANNER RESOLVED` line cites it. Any open blocker: stop and report.
 2. Wire the composition root / CLI / CI files owned by the final milestone exactly as `docs/design-docs/design.md` and `docs/exec-plans/active/plan.md` specify.

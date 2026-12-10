@@ -1,119 +1,106 @@
 ---
 name: plan-feature
-description: Plan a feature, fix, or other change in an EXISTING repository, or run a maintenance pass (stale docs, code drift). Writes a spec and an execution plan (a one-task lightweight plan for small changes) that separate implementer agents can execute without asking the user anything. Use when asked to plan, spec, design, scope, or break down work in an existing codebase, or to clean it up. Writes no code. For a new repo use plan-new-repo-v2.
+description: Add a feature or update the architecture and execution plan in an existing repository initialized by `start-repo`. Synchronizes `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/exec-plans/active/plan.md` (updating in place for small changes or creating a focused `docs/exec-plans/active/plan-<slug>.md` linked from `plan.md` for a brand-new feature), and `docs/verification.md` together. Writes no product code, linters, or tests. For a brand-new repository with no planning files, use `start-repo`.
 ---
 
-# Plan a Change in an Existing Repository
+# Plan a Feature or Architecture Change (`plan-feature`)
 
-**MUST / MUST NOT** are non-negotiable; an imperative with no keyword is a MUST. **SHOULD** may be skipped only with a reason in the plan's decision log. Values marked *default* may be changed with a decision-log entry.
+Use this skill to add a feature, fix, or architecture/requirement change in an existing repository initialized by `start-repo`. Keep the work limited to the six steps below. For a brand-new repository with no planning artifacts, use `start-repo`.
 
-**Harness**: everything around the code that lets an agent work reliably (docs, commands, lints, tests, isolated runtime, logs).
+## Boundaries
 
-## Files to open
+- **All-5-file cross-artifact synchronization (never edit a single file in isolation):**
+  - If the 5 core planning files (`AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/exec-plans/active/plan.md`, `docs/verification.md`) are missing, stop and direct the caller to run `start-repo` first.
+  - If the invocation does not specify what feature, fix, or requirement/architecture change to make, stop immediately without modifying any files and ask for explicit update instructions.
+  - Read **all 5 core planning files** (plus any linked `docs/exec-plans/active/plan-<slug>.md` files) first and check/update **all affected artifacts together** on every change. Never update `plan.md` or `design.md` alone and leave the remaining files out of sync.
+  - **Small update vs. brand-new feature plan placement (keep `plan.md` compact):**
+    - **Small update** (for example, adding a 3rd provider adapter, adding a CLI flag, or refining an existing component/contract): update `docs/exec-plans/active/plan.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/verification.md`, and `AGENTS.md` **in place**.
+    - **Brand-new feature or larger addition:** create a separate focused `docs/exec-plans/active/plan-<slug>.md` containing that feature's goal, ordered `M-0X` milestones, and `Progress log`, and add a short reference link to `docs/exec-plans/active/plan-<slug>.md` in `docs/exec-plans/active/plan.md` so `plan.md` never grows into a giant file — while still updating `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, and `docs/verification.md` in place so all artifacts stay consistent.
+  - **Prune superseded artifacts across all planning files:** When any component, contract (`C-XX`), architecture rule (`A-XX`), CLI flag, env var, or data field is removed or renamed, remove or update every reference to it across `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/exec-plans/active/plan.md` (and any `plan-<slug>.md`), and `docs/verification.md` so zero stale references remain.
+- Ask one short, combined question only for missing decisions that materially change user-visible behavior, runtime, component boundaries, or external contracts. Record reasonable defaults as assumptions.
+- This skill writes documentation and a milestone plan only. Do not implement application code, linters, structural tests, or CI.
+- **Markdown describes rules; it does not enforce them.** Enforcement exists only after implementation adds or updates executable checks and runs them. Mark proposed commands as planned, never as passing.
+- Prefer invariants at component boundaries and allow implementation freedom inside them.
 
-Open a file only when its row applies.
+## Steps
 
-| When | Open |
-|---|---|
-| Writing any plan (P5) | [references/plan-format.md](references/plan-format.md) |
-| The change is not small (P3) | [references/full-plan.md](references/full-plan.md) |
-| The request is a fix: bug, regression, incident (from P2 on) | [references/fixes.md](references/fixes.md) |
-| `AGENTS.md`, `ARCHITECTURE.md`, or `docs/` is missing, partial, or stale (P1) | [references/retrofit.md](references/retrofit.md) |
-| The request is a maintenance run: doc gardening, garbage collection | [references/maintenance.md](references/maintenance.md), in place of P3 and P5 |
+### 1. Inspect and synchronize the repository map
 
-When re-invoked on an existing plan (P8), open only the files the change needs: `plan-format.md` to add or change a task, `full-plan.md` to add an integration task.
+Read all 5 core planning artifacts (and any linked `plan-<slug>.md` files) before making any edits:
 
-## 0. Role and boundaries
+```text
+AGENTS.md
+ARCHITECTURE.md
+docs/
+  design-docs/
+    design.md
+  exec-plans/
+    active/
+      plan.md
+      plan-<slug>.md   # created only for a brand-new feature / larger addition, linked from plan.md
+  verification.md
+```
 
-- You are the **planner**. You write markdown only: `AGENTS.md`, `ARCHITECTURE.md`, and files under `docs/`. Code, tests, CI config, and scripts are plan tasks, never yours.
-- You MAY run existing commands (tests, the app, scripts) and read logs to investigate, without changing tracked files or real data.
-- Implementers are separate agents, one task each. They may work concurrently only with genuine shared coordination and isolated worktrees; otherwise they work serially. They cannot see this conversation: they read `AGENTS.md`, the plan, and the files the plan points to.
-- Implementers never ask the user anything. When something is wrong or missing they follow the plan as written, log `BLOCKER:` or `DECISION:` in its Progress log, and continue. Every question is therefore yours to resolve now.
+Update `AGENTS.md` and `ARCHITECTURE.md` whenever project constraints, environment variables, CLI flags, component names, or dependency order change. Keep `AGENTS.md` a short map to these documents and ensure it states the operating rule: build the enforcement harness (architecture linter, structural tests, and CI gate) first, and run the verification gate defined in `docs/verification.md` on every subsequent milestone commit and PR. Keep `ARCHITECTURE.md` a concise entry point naming the exact components and dependency order and linking to `docs/design-docs/design.md`.
 
-**Zero-question standard.** For every task, the repo alone tells an implementer:
-1. What: exact behaviour, inputs, outputs, error cases.
-2. Where: the files or directories to create or modify.
-3. Against what: exact contracts (names, fields, types, signatures).
-4. Following what: a concrete existing file to imitate.
-5. How to verify: exact commands and expected results.
-6. When done: objective conditions.
+### 2. Update the architecture in `docs/design-docs/design.md`
 
-## 1. Principles
+Update `docs/design-docs/design.md` in place so all sections reflect the change:
 
-1. **Repo is the system of record.** Write every decision and user answer into the repo. Never cite what implementers cannot open (chats, tickets, external docs, this conversation): copy the content into the spec or `docs/references/`.
-2. **Follow the real architecture.** Respect existing domains, layers, and conventions. No invented ideal architecture, no unrequested refactors.
-3. **Constrain boundaries, not internals.** Specify behaviour, contracts, owned paths, invariants, and checks exactly. Never prescribe private helpers, local names, control flow, or the file split inside an owned directory.
-4. **Contracts before code.** Write shared interfaces out exactly before parallel work starts.
-5. **Every requirement is testable.**
-6. **Enforce mechanically.** A rule the change introduces gets a lint or test task. A rule that cannot be mechanised names the review step that checks it.
-7. **Plan the harness gaps.** Whatever implementers need in order to verify their work, but lack, is an early task.
-8. **Typed at the boundary.** External data enters as typed shapes: parsed at the boundary, or through a typed SDK or generated client. Nothing is built on guessed shapes.
-9. **Boring technology.** Prefer stable, composable, widely used dependencies; justify each new one in the decision log. If only a small part of a library is needed, or its behaviour is opaque, plan an in-repo helper instead: in shared code, fully tested, wired to the repo's telemetry.
-10. **Everything is in the repo.** Whatever the change needs in order to be built, tested, released, or observed is a file created by a task (CI config, release tooling, internal tools, dashboard definitions, evaluation harnesses, scripts). No manual setup steps.
-11. **Bounded scope.** Cleanup in touched areas is an explicit task or explicitly out of scope.
-12. **Depth-first.** A capability that a later task needs (tool, abstraction, fixture) is its own earlier task.
+- The proposed or updated source directory tree with each component's responsibility.
+- The Mermaid component diagram and allowed dependency direction. Every node in the Mermaid component diagram must use the **exact component name** from the unified Components and contracts table (no informal prose aliases or external non-component nodes), and every arrow in the diagram must match the `Callers (allowed importers)` column 1-to-1.
+- The end-to-end data flow for the user-visible path(s).
+- The dependency rules and invariants table (`A-XX`): permitted and forbidden dependencies, boundary parsing, redaction, and allowed entry points for cross-cutting concerns.
 
-## 2. Procedure
+### 3. Synchronize the unified Components and contracts table
 
-### P1. Check harness state
-If `AGENTS.md`, `ARCHITECTURE.md`, and `docs/` exist, are complete, and are current, continue. Otherwise retrofit them first: [references/retrofit.md](references/retrofit.md).
+In `docs/design-docs/design.md`, maintain all component boundaries in a **single unified Components and contracts table** with columns:
 
-### P2. Load context
-1. Read `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/core-beliefs.md`, and `docs/PRODUCT_SENSE.md` if present.
-2. Read only the docs for the affected areas: related product specs, `tech-debt-tracker.md`, `RELIABILITY.md`, `SECURITY.md`, and every active exec plan on the default branch and on each unmerged branch or worktree that could conflict with this work.
-3. Read the affected code: types and schemas, services, handlers, UI components, tests.
-4. Record: exact commands (gate, tests, run, stop); pattern files to imitate; debt patterns NOT to copy; files owned by other active plans; the review mechanism (*default*: implementer self-review, plus one reviewer agent with fresh context when the implementer can start one).
-5. Run the gate command. If it is red: plan a first task that fixes it, or list the failures in the plan's Context as Known-red.
-6. Use the branch assigned to the worktree and follow `AGENTS.md`; do not create, switch, or rename branches. If the required branch is missing or incorrect, stop and report it for an authorized action. Merging into the default branch is a human-only step unless `AGENTS.md` allows agents to do it; any merge still requires human review and explicit approval of the exact revision, authorization, passing required checks, and platform permission. If `AGENTS.md` states no merge permission, add it (*default*: human-only).
-7. For a fix: do F1 and F2 of `fixes.md` now.
+| Contract ID | Component | Owning file / path | Callers (allowed importers) | Public interface, inputs/outputs, and error behavior |
+|---|---|---|---|---|
 
-### P3. Size the work
-- **Small**: one task; ≤ ~5 files (*default*); no new or changed contract that another task or module depends on; no new dependency; no schema migration; no harness gap (an implementer can verify every AC with what exists today). Write a **lightweight plan**: no separate spec, design doc, waves, or integration task. Its single task verifies its own ACs end to end and closes the plan.
-- **Otherwise**: a **full plan**, following [references/full-plan.md](references/full-plan.md).
-- If a small-change condition fails while you plan, switch to a full plan.
+Every `C-XX` contract ID must be anchored directly to its component and owning file path in this unified table. Do not create a separate detached contract-ID table (`C-01`..`C-05`) disconnected from the Components table. Specify only cross-boundary behavior, inputs, outputs, errors, and data/schema shape; leave private helpers and internal control flow to implementation. State which dependencies are allowed and which are not. Every node in the Mermaid component diagram must use the **exact component name** from this table, and every arrow must match `Callers (allowed importers)` 1-to-1.
 
-### P4. Clarify (the only time the user is asked)
-- Find the ambiguities that change the design: user-visible behaviour, data model, scope, integrations, permissions, performance targets, migration and compatibility.
-- Ask **once**, batched, each question with concrete options and a recommended default.
-- In the same batch, ask for rules and decisions the work must follow that exist only in documents, chats, or heads. Write each into `core-beliefs.md`, `ARCHITECTURE.md`, or a design doc.
-- Settle design-neutral ambiguities yourself with the conventional option, and record each under **Assumptions**.
-- If the user is unreachable, apply the defaults and flag them in the P7 message.
+### 4. Update `plan.md` in place (small update) or create a linked `plan-<slug>.md` (brand-new feature)
 
-### P5. Write the plan
-Use [references/plan-format.md](references/plan-format.md) for the plan file, the task cards, and the task rules. A full plan also follows [references/full-plan.md](references/full-plan.md). A fix also follows [references/fixes.md](references/fixes.md).
+Choose the plan placement that keeps `docs/exec-plans/active/plan.md` concise:
 
-### P6. Self-review
-Fix and re-check until all pass:
-- [ ] Every P4 answer and default is written down; no open questions remain; nothing is cited that implementers cannot open.
-- [ ] Every task meets the zero-question standard and names a pattern file to imitate, or describes the pattern.
-- [ ] Contracts are exact; internals are not prescribed.
-- [ ] The change follows the existing architecture; deviations are justified in the decision log.
-- [ ] Security and reliability items are addressed or explicitly not applicable.
-- [ ] Every AC and NF has a task and a named check; every NF number has a command that measures it.
-- [ ] No overlapping **Owns** within a wave; no conflict with other active plans.
-- [ ] Base branch, review method, evidence dir, Known-red list, and human-only steps are stated.
-- [ ] No banned hedge words (search the plan).
-- [ ] `AGENTS.md` ≤ 120 lines and links any new doc.
-- [ ] The extra checks in `full-plan.md` and `fixes.md` pass, when those files apply.
-- [ ] **Cold-read test**: for the 2 most complex tasks, list every question an implementer could ask; fix the plan until none remain. Use a second agent with only `AGENTS.md` and the plan if one is available.
+- **Small update** (such as adding a 3rd provider adapter, adjusting a flag, or refining an existing component/contract): update `docs/exec-plans/active/plan.md` **in place**, preserving completed `Progress log` history (or resetting milestones cleanly when the user explicitly requests a clean reset) and appending a `PLAN UPDATED IN PLACE` entry to the `Progress log`.
+- **Brand-new feature or larger addition:** create a focused `docs/exec-plans/active/plan-<slug>.md` containing that feature's goal, execution policy, ordered `M-0X` milestones (`Depends on`, `Owns`, `Work`, `Done when`), verification gate, and `Progress log`, and add a short reference entry in `docs/exec-plans/active/plan.md` pointing to `docs/exec-plans/active/plan-<slug>.md` so `plan.md` never grows into a giant file.
 
-### P7. Deliver
-1. Commit the plan and every doc you wrote on the branch assigned to the worktree only when authorized and permitted; do not create, switch, or rename branches. Otherwise, tell the user what must happen before implementation starts.
-2. Message to the user: file paths; 3–5 line summary; wave table (full plan); assumptions and defaults applied; risks; human-only steps; missing gates still open; decisions needed before implementation starts.
-3. Do not start implementation.
+In both cases:
 
-### P8. Resolve blockers (when re-invoked on an existing plan)
-1. Read every `BLOCKER:`, `DECISION:`, and `ROOT CAUSE:` entry in the Progress log, and every human comment on the plan's pull request. Treat each comment as a blocker and as a `harness suggestion`.
-2. For each blocker: fix the spec, contract, or task, or add a task. Ask the user only if user-visible behaviour or scope changes.
-3. On a `ROOT CAUSE:` entry: finish the steps in `fixes.md`, then add the fix tasks and an integration task (template in `full-plan.md`).
-4. Accept or reverse each `DECISION:` in the decision log. A `harness gap` entry becomes a harness task, or a doc line when the gap is missing information. A `harness suggestion` becomes a doc line, or a lint task when it can be mechanised. A rule already documented and broken again becomes a lint or structural-test task.
-5. For each entry handled, append `- <date> PLANNER RESOLVED (T-0X, <entry date>): <change made>; redo: <T-IDs | none>`.
-6. Re-run P6 on what changed.
+- Keep the **executable enforcement harness** (project scaffold, custom architecture linter, positive/negative structural fixture tests, and CI / repository gate command) ordered **first** (`M-01`, before feature/component implementation milestones), and if the change introduces or modifies architecture rules (`A-XX`) or component boundaries (`C-XX`), update the enforcement harness and its valid/invalid fixtures in the first milestone of the change before or alongside the component implementation.
+- Require **every subsequent milestone's `Done when` to run the architecture linter and repository gate repeatedly** rather than running the linter only once at the end.
+- For every new or changed invariant (`A-XX`), name the concrete check and positive/negative fixtures that will enforce it. Require diagnostics to identify the violated rule, location, and remediation.
 
-## Sources
+### 5. Synchronize actionable verification in `docs/verification.md`
 
-For maintainers only. Agents: do NOT open these links; every rule is already in this skill.
+In `docs/verification.md`, update the verification table so every architecture rule (`A-XX`) and every `C-XX` contract ID from the single unified Components and contracts table in `docs/design-docs/design.md` maps to:
 
-1. [Harness engineering: leveraging Codex in an agent-first world](https://openai.com/index/harness-engineering/) (OpenAI, 11 Feb 2026)
+| Rule / contract | Positive case | Negative case | Command | Expected result |
+|---|---|---|---|---|
 
-To add a source: fold its lessons into the rules, then list the link here.
+Update the offline repository gate and any opt-in runtime/CLI commands so they match `AGENTS.md`, `docs/design-docs/design.md`, and `docs/exec-plans/active/plan.md` (and any `plan-<slug>.md`). Treat `docs/verification.md` as a stable verification specification: do not add a mutable run-status header or mark checks as planned, not run, passed, or failed. Record execution status and evidence only in the active plan's `Progress log`.
+
+### 6. Mandatory 5-file cross-artifact consistency audit and handoff
+
+Before finishing, audit `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/exec-plans/active/plan.md` (plus any `docs/exec-plans/active/plan-<slug>.md`), and `docs/verification.md` together and verify that:
+
+- Every added, modified, or removed component, contract (`C-XX`), invariant (`A-XX`), CLI flag, environment variable, or data field is synchronized across **all 5 core files** (and any linked `plan-<slug>.md`).
+- Zero references to removed or superseded components, CLI flags, fields, or contracts remain in any planning file.
+- `docs/exec-plans/active/plan.md` remains compact: small updates are applied in place, while brand-new features live in a focused `docs/exec-plans/active/plan-<slug>.md` linked from `docs/exec-plans/active/plan.md`.
+- `docs/design-docs/design.md` uses a **single unified Components and contracts table** with columns `| Contract ID | Component | Owning file / path | Callers (allowed importers) | Public interface, inputs/outputs, and error behavior |` and has no separate detached contract-ID table.
+- Every node in the Mermaid component diagram uses the **exact component name** from the unified table (and `ARCHITECTURE.md`), and every arrow matches `Callers (allowed importers)` 1-to-1.
+- Every `A-XX` rule and `C-XX` contract in `docs/design-docs/design.md` maps to an `M-0X` milestone in `docs/exec-plans/active/plan.md` (or linked `plan-<slug>.md`) and to positive and negative verification in `docs/verification.md`.
+- The executable enforcement harness is ordered first and every subsequent milestone's `Done when` runs the architecture linter and repository gate repeatedly.
+
+Give the user a compact handoff:
+
+- Summary of synchronized updates across the 5 planning files (and any created `plan-<slug>.md`) and what was pruned.
+- Updated components, contracts (`C-XX`), and invariants (`A-XX`).
+- Ordered milestones (`M-0X`) and dependencies.
+- Planned verification commands, negative cases, and what remains unimplemented.
+- Assumptions and genuine blockers.
+
+State plainly that any new or changed architecture rules are **designed, not enforced** until the planned lint/structural tests are implemented, run, and included in the repository gate.

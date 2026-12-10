@@ -1,6 +1,6 @@
 ---
 name: implement-plan
-description: Implement milestones or tasks from an execution plan in docs/exec-plans/active/ written by plan-new-repo-v2 or plan-feature. Covers loading context, file ownership, starting from a failing check, running and observing the app, review, progress logging, merging, and closing the plan, all without asking the user questions. Use when asked to implement a milestone (M-0X) or task (T-0X), execute a plan, build a wave, or pick up a milestone/task.
+description: Implement milestones or tasks from an execution plan in docs/exec-plans/active/ written by start-repo or plan-feature. Covers loading context, file ownership, starting from a failing check, running and observing the app, review, progress logging, merging, and closing the plan, all without asking the user questions. Use when asked to implement a milestone (M-0X) or task (T-0X), execute a plan, build a wave, or pick up a milestone/task.
 ---
 
 # Implement a Plan
@@ -22,11 +22,11 @@ Open a file only when its row applies.
 
 ## 0. Role and boundaries
 
-- You are an **implementer**. Your sources of truth are the 5 planning files:
+- You are an **implementer**. Your sources of truth are the 5 core planning files (plus any focused `docs/exec-plans/active/plan-<slug>.md` referenced by `docs/exec-plans/active/plan.md`):
   1. `AGENTS.md` (project constraints and operating rules)
   2. `ARCHITECTURE.md` (architecture entry point)
   3. `docs/design-docs/design.md` (component diagram, unified Components and contracts table `C-XX`, and dependency rules/invariants `A-XX`)
-  4. `docs/exec-plans/active/plan.md` (execution policy, ordered milestones `M-0X` or tasks `T-0X`, verification gate, and `Progress log`)
+  4. `docs/exec-plans/active/plan.md` (and any referenced `docs/exec-plans/active/plan-<slug>.md`: execution policy, ordered milestones `M-0X` or tasks `T-0X`, verification gate, and `Progress log`)
   5. `docs/verification.md` (positive/negative verification table for `A-XX` and `C-XX` and gate commands)
   Nothing else overrides these artifacts.
 - Never ask the user questions. Apply the decision rules (section 2).
@@ -34,7 +34,7 @@ Open a file only when its row applies.
 - You MAY create or modify only:
   - files in your milestone/task's **Owns** (an exact file, or anything under an owned directory);
   - test and fixture files named in the milestone/task's **Work** / **Done when** or `docs/verification.md`;
-  - the plan's `Progress log` in `docs/exec-plans/active/plan.md` (append only);
+  - the active plan's `Progress log` in `docs/exec-plans/active/plan.md` (or the referenced `docs/exec-plans/active/plan-<slug>.md`, append only);
   - when you close the plan, the files listed in `closing-the-plan.md`.
 
   Scratch files that you delete before committing do not count.
@@ -52,7 +52,7 @@ Open a file only when its row applies.
 | "Execute the plan" | Every milestone (`M-01`, `M-02`, ...) or wave in ascending order, following the plan's `Execution policy`; same-branch serial milestones need no per-milestone merge. |
 | Final milestone / integration task | S1–S2, `closing-the-plan.md` steps 1–6, S6–S10, then its step 7. |
 | Lightweight plan (one milestone/task) | S1–S9, `closing-the-plan.md` steps 4–6, S10, then its step 7. |
-| No plan, the plan is still unapproved draft, or the plan has open questions | Stop. Say that an approved plan from `plan-new-repo-v2` or `plan-feature` is needed. Do not plan or ask questions yourself. |
+| No plan, the plan is still unapproved draft, or the plan has open questions | Stop. Say that an approved plan from `start-repo` or `plan-feature` is needed. Do not plan or ask questions yourself. |
 
 Before starting a milestone/task: every prerequisite in its **Depends on** has a `DONE` line in the `Progress log` on the base branch. If not, stop that milestone/task and say so in your final message.
 
@@ -72,7 +72,7 @@ A `BLOCKER:` belongs in the plan's local `Progress log`. Do not create a separat
 ### S1. Load context
 1. Read `AGENTS.md` and `ARCHITECTURE.md`.
 2. Read `docs/design-docs/design.md`: component diagram, unified Components and contracts table (`C-XX`), and dependency rules/invariants (`A-XX`).
-3. Read `docs/exec-plans/active/plan.md` (`Execution policy`, your `M-0X` milestone or `T-0X` task entry: `Depends on`, `Owns`, `Work`, `Done when`, `Verification gate`, and `Progress log`).
+3. Read `docs/exec-plans/active/plan.md` (and any referenced `docs/exec-plans/active/plan-<slug>.md` containing your milestone/task: `Execution policy`, your `M-0X` milestone or `T-0X` task entry with `Depends on`, `Owns`, `Work`, `Done when`, `Verification gate`, and `Progress log`).
 4. Read `docs/verification.md`: positive and negative verification cases and exact commands for every `A-XX` and `C-XX` covered by your milestone/task.
 5. Read the existing code and tests in your owned paths. Don't read unrelated parts of the repo.
 
