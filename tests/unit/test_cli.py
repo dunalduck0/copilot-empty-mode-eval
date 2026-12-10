@@ -305,6 +305,63 @@ def test_compare_live_executes_both_providers_and_prints_side_by_side_stdout(
     assert SYNTHETIC_DEPLOYMENT_MARKER not in stdout
 
 
+def test_compare_live_preserves_public_urls_in_responses_while_redacting_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Response bodies keep public URLs/JSON intact while redacting configured secrets (`C-05`)."""
+    _set_valid_env(monkeypatch)
+    json_answer = '{"url":"https://docs.python.org/3/","ok":true}'
+    mixed_answer = (
+        f"Docs: https://example.org/guide?ref=1 "
+        f"secret={SYNTHETIC_URL_MARKER} deploy={SYNTHETIC_DEPLOYMENT_MARKER} "
+        f"auth={SYNTHETIC_TOKEN_MARKER}"
+    )
+
+    class FakeDirectProvider:
+        def __init__(self, config: RuntimeConfig) -> None:
+            self.config = config
+
+        def execute(self, request: ExecutionRequest) -> ExecutionResult:
+            return ExecutionResult(
+                provider_name="direct_responses",
+                model=self.config.azure_deployment,
+                response_text=json_answer,
+                finish_reason="completed",
+                usage=TokenUsage(input_tokens=10, output_tokens=12),
+                elapsed_ms=50.0,
+            )
+
+    class FakeCopilotProvider:
+        def __init__(self, config: RuntimeConfig) -> None:
+            self.config = config
+
+        def execute(self, request: ExecutionRequest) -> ExecutionResult:
+            return ExecutionResult(
+                provider_name="copilot_empty",
+                model=self.config.copilot_model,
+                response_text=mixed_answer,
+                finish_reason="stop",
+                usage=TokenUsage(input_tokens=12, output_tokens=14),
+                elapsed_ms=45.0,
+            )
+
+    monkeypatch.setattr("empty_mode_eval.cli.DirectResponsesProvider", FakeDirectProvider)
+    monkeypatch.setattr("empty_mode_eval.cli.CopilotEmptyProvider", FakeCopilotProvider)
+
+    exit_code = main(["compare", "--live", "--prompt", "Return docs URL JSON"])
+    captured = capsys.readouterr()
+
+    assert exit_code == 0
+    assert json_answer in captured.out
+    assert "https://example.org/guide?ref=1" in captured.out
+    assert SYNTHETIC_URL_MARKER not in captured.out
+    assert "secret-cli-endpoint" not in captured.out
+    assert SYNTHETIC_DEPLOYMENT_MARKER not in captured.out
+    assert SYNTHETIC_TOKEN_MARKER not in captured.out
+    assert "eyJ-secret-cli-token-marker" not in captured.out
+
+
 def test_compare_live_handles_configuration_and_provider_errors_with_redacted_stderr(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

@@ -11,7 +11,7 @@ requires-python = ">=3.12"
 dependencies = [
     "azure-identity>=1.17.1",
     "microsoft-copilot-sdk>=2.0.0",
-    "openai>=1.60.0",
+    "openai>=3.0.0",
 ]
 
 [project.scripts]

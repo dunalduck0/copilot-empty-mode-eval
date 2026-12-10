@@ -37,7 +37,7 @@ def _format_optional_value(value: int | str | None) -> str:
     return str(value)
 
 
-def _redact_sensitive_text(text: str, config: RuntimeConfig | None = None) -> str:
+def _redact_configured_secrets(text: str, config: RuntimeConfig | None = None) -> str:
     redacted = text
     if config is not None:
         if config.azure_base_url:
@@ -53,9 +53,19 @@ def _redact_sensitive_text(text: str, config: RuntimeConfig | None = None) -> st
         if config.copilot_model:
             redacted = redacted.replace(config.copilot_model, "[REDACTED_MODEL]")
 
-    redacted = _URL_PATTERN.sub("[REDACTED_URL]", redacted)
     redacted = _BEARER_PATTERN.sub("Bearer [REDACTED_TOKEN]", redacted)
     return redacted
+
+
+def _redact_response_text(text: str, config: RuntimeConfig) -> str:
+    """Redact configured endpoint/deployment/token secrets while preserving public URLs."""
+    return _redact_configured_secrets(text, config)
+
+
+def _redact_sensitive_text(text: str, config: RuntimeConfig | None = None) -> str:
+    """Redact configured secrets and arbitrary URLs from diagnostic and error messages."""
+    redacted = _redact_configured_secrets(text, config)
+    return _URL_PATTERN.sub("[REDACTED_URL]", redacted)
 
 
 def _render_repetition_report(
@@ -116,8 +126,8 @@ def _render_repetition_report(
         for metric, left, right in rows
     ]
 
-    direct_text = _redact_sensitive_text(direct_result.response_text, config)
-    copilot_text = _redact_sensitive_text(copilot_result.response_text, config)
+    direct_text = _redact_response_text(direct_result.response_text, config)
+    copilot_text = _redact_response_text(copilot_result.response_text, config)
 
     lines = [
         header_line,

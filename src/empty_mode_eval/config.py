@@ -129,11 +129,11 @@ def _parse_timeout_seconds(env: Mapping[str, str]) -> float:
 
 @dataclass(frozen=True)
 class RuntimeConfig:
-    """Validated runtime config with Azure endpoint and deployment hidden from `repr` (`C-02`)."""
+    """Validated runtime config with endpoint, deployment, and model hidden from `repr` (`C-02`)."""
 
     azure_base_url: str = field(repr=False)
     azure_deployment: str = field(repr=False)
-    copilot_model: str
+    copilot_model: str = field(repr=False)
     reasoning_effort: ReasoningEffort
     context_tier: ContextTier
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS

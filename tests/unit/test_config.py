@@ -63,7 +63,7 @@ def test_load_config_uses_default_timeout_when_omitted() -> None:
 
 
 def test_runtime_config_repr_and_str_redact_azure_endpoint_and_deployment() -> None:
-    """`repr(RuntimeConfig)` omits `azure_base_url` and `azure_deployment` (`C-02`, `A-05`)."""
+    """`repr(RuntimeConfig)` omits endpoint, deployment, and `copilot_model` (`C-02`, `A-05`)."""
     env = _valid_env(
         **{
             ENV_AZURE_DEPLOYMENT: SYNTHETIC_DEPLOYMENT_MARKER,
@@ -75,13 +75,13 @@ def test_runtime_config_repr_and_str_redact_azure_endpoint_and_deployment() -> N
     rendered_repr = repr(config)
     rendered_str = str(config)
 
-    assert SYNTHETIC_URL_MARKER not in rendered_repr
-    assert "secret-endpoint-marker" not in rendered_repr
-    assert "azure_base_url" not in rendered_repr
-    assert "azure_deployment" not in rendered_repr
-    assert SYNTHETIC_URL_MARKER not in rendered_str
-    assert "azure_base_url" not in rendered_str
-    assert "azure_deployment" not in rendered_str
+    for rendered in (rendered_repr, rendered_str):
+        assert SYNTHETIC_URL_MARKER not in rendered
+        assert "secret-endpoint-marker" not in rendered
+        assert SYNTHETIC_DEPLOYMENT_MARKER not in rendered
+        assert "azure_base_url" not in rendered
+        assert "azure_deployment" not in rendered
+        assert "copilot_model" not in rendered
 
 
 @pytest.mark.parametrize(

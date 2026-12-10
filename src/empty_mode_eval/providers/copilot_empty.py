@@ -10,7 +10,12 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Final, cast
 
 from copilot import CopilotClient, RuntimeConnection, SystemMessageConfig, ToolSet
-from copilot.session_events import AssistantMessageData, AssistantUsageData, SessionErrorData
+from copilot.session_events import (
+    AssistantMessageData,
+    AssistantUsageData,
+    SessionErrorData,
+    SessionEventType,
+)
 
 from empty_mode_eval.config import RuntimeConfig
 from empty_mode_eval.contracts import (
@@ -79,10 +84,13 @@ def _looks_like_usage_payload(data: object) -> bool:
     return any(_has_field(data, field_name) for field_name in _USAGE_FIELD_NAMES)
 
 
-def _looks_like_message_payload(data: object) -> bool:
+def _is_assistant_message_event(event: object, data: object) -> bool:
     if isinstance(data, AssistantMessageData):
         return True
-    if not _is_record(data):
+    if not _is_record(event) or not _is_record(data):
+        return False
+    event_type = _read_field(event, "type")
+    if event_type not in (SessionEventType.ASSISTANT_MESSAGE, "assistant.message"):
         return False
     return _has_field(data, "content")
 
@@ -218,13 +226,14 @@ class CopilotEmptyProvider:
             nonlocal session_error_seen
             data = _unwrap_event_data(event)
             if isinstance(data, SessionErrorData) or (
-                _is_record(event) and _read_field(event, "type") == "session.error"
+                _is_record(event)
+                and _read_field(event, "type") in (SessionEventType.SESSION_ERROR, "session.error")
             ):
                 session_error_seen = True
                 return
             if _looks_like_usage_payload(data):
                 usage_payloads.append(data)
-            elif _looks_like_message_payload(data):
+            elif _is_assistant_message_event(event, data):
                 message_payloads.append(data)
 
         with tempfile.TemporaryDirectory(prefix="empty_mode_eval_") as base_dir:
@@ -292,7 +301,7 @@ class CopilotEmptyProvider:
 
         elapsed_ms = max(0.0, (time.perf_counter() - start_time) * 1000.0)
         reply_event, usage_payloads, message_payloads, session_error_seen = turn_output
-        if session_error_seen and reply_event is None and not message_payloads:
+        if session_error_seen:
             raise ProviderError(
                 "Copilot SDK empty-mode session reported a session error during execution."
             )

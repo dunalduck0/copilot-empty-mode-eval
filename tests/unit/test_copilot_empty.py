@@ -8,7 +8,13 @@ from typing import Any
 
 import pytest
 from copilot import ToolSet
-from copilot.session_events import AssistantMessageData, AssistantUsageData, SessionErrorData
+from copilot.session_events import (
+    AssistantMessageData,
+    AssistantUsageData,
+    SessionErrorData,
+    SessionEventType,
+    UserMessageData,
+)
 
 import empty_mode_eval.providers.copilot_empty as copilot_mod
 from empty_mode_eval.config import RuntimeConfig
@@ -542,5 +548,128 @@ def test_copilot_empty_execute_parses_typed_sdk_session_event_dataclasses_and_se
     with pytest.raises(ProviderError) as exc_info:
         provider.execute(_make_request())
     assert SYNTHETIC_TOKEN_MARKER not in str(exc_info.value)
+    assert exc_info.value.__cause__ is None
+    assert exc_info.value.__context__ is None
+
+
+@pytest.mark.parametrize(
+    "user_event",
+    [
+        SimpleNamespace(
+            type=SessionEventType.USER_MESSAGE,
+            data=UserMessageData(content="User prompt that must never be returned as reply."),
+        ),
+        SimpleNamespace(
+            type="user.message",
+            data=SimpleNamespace(content="Untyped user prompt event."),
+        ),
+    ],
+)
+def test_copilot_empty_execute_ignores_user_message_events_when_assistant_reply_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    user_event: Any,
+) -> None:
+    """Preceding `user.message` events are never returned as assistant answers (`C-04`)."""
+
+    class UserEventOnlySession:
+        def __init__(self) -> None:
+            self._handlers: list[Callable[[Any], None]] = []
+
+        def on(self, handler: Callable[[Any], None]) -> Callable[[], None]:
+            self._handlers.append(handler)
+            return lambda: None
+
+        async def send_and_wait(self, _prompt: str, *, timeout: float = 60.0) -> Any:
+            _ = timeout
+            for handler in list(self._handlers):
+                handler(user_event)
+            return SimpleNamespace(data=AssistantMessageData(content="   ", message_id="msg-blank"))
+
+        async def disconnect(self) -> None:
+            return None
+
+    class FakeCopilotClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeCopilotClient:
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+        async def create_session(self, **_kwargs: Any) -> UserEventOnlySession:
+            return UserEventOnlySession()
+
+    monkeypatch.setattr(copilot_mod, "CopilotClient", FakeCopilotClient)
+
+    provider = CopilotEmptyProvider(_make_config())
+    with pytest.raises(ProviderError) as exc_info:
+        provider.execute(_make_request())
+    assert "User prompt" not in str(exc_info.value)
+    assert "Untyped user prompt" not in str(exc_info.value)
+
+
+def test_copilot_empty_execute_rejects_session_error_even_when_assistant_message_was_emitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Recorded `session.error` raises `ProviderError` even if assistant text arrived (`C-04`)."""
+
+    class PartialThenErrorSession:
+        def __init__(self) -> None:
+            self._handlers: list[Callable[[Any], None]] = []
+
+        def on(self, handler: Callable[[Any], None]) -> Callable[[], None]:
+            self._handlers.append(handler)
+            return lambda: None
+
+        async def send_and_wait(self, _prompt: str, *, timeout: float = 60.0) -> Any:
+            _ = timeout
+            msg_event = SimpleNamespace(
+                type=SessionEventType.ASSISTANT_MESSAGE,
+                data=AssistantMessageData(
+                    content="Partial assistant text before error",
+                    message_id="msg-partial",
+                    output_tokens=8,
+                ),
+            )
+            err_event = SimpleNamespace(
+                type=SessionEventType.SESSION_ERROR,
+                data=SessionErrorData(
+                    error_type="runtime",
+                    message=f"Turn aborted with {SYNTHETIC_TOKEN_MARKER}",
+                ),
+            )
+            for handler in list(self._handlers):
+                handler(msg_event)
+                handler(err_event)
+            return msg_event
+
+        async def disconnect(self) -> None:
+            return None
+
+    class FakeCopilotClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeCopilotClient:
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+        async def create_session(self, **_kwargs: Any) -> PartialThenErrorSession:
+            return PartialThenErrorSession()
+
+    monkeypatch.setattr(copilot_mod, "CopilotClient", FakeCopilotClient)
+
+    provider = CopilotEmptyProvider(_make_config(model=SYNTHETIC_DEPLOYMENT_MARKER))
+    with pytest.raises(ProviderError) as exc_info:
+        provider.execute(_make_request())
+
+    err_text = str(exc_info.value)
+    assert "session error" in err_text.lower()
+    assert SYNTHETIC_TOKEN_MARKER not in err_text
+    assert SYNTHETIC_DEPLOYMENT_MARKER not in err_text
     assert exc_info.value.__cause__ is None
     assert exc_info.value.__context__ is None
