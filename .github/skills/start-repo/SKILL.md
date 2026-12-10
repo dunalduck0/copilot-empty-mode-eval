@@ -86,7 +86,7 @@ Check that:
 
 Give the user a compact handoff:
 
-- The 5 planning files created.
+- **Exact full absolute file paths on disk** (in plain text / inline code, e.g., `<worktree_root>/AGENTS.md`, `<worktree_root>/ARCHITECTURE.md`, `<worktree_root>/docs/design-docs/design.md`, `<worktree_root>/docs/exec-plans/active/plan.md`, `<worktree_root>/docs/verification.md`) for all 5 planning artifacts created so the user can open the exact worktree files directly without relying on app editor tabs.
 - Architecture summary and key component contracts (`C-XX`) and invariants (`A-XX`).
 - Ordered milestones (`M-0X`) and dependencies.
 - Planned verification commands, negative cases, and what remains unimplemented.

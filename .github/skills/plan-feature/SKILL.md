@@ -97,7 +97,7 @@ Before finishing, audit `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design
 
 Give the user a compact handoff:
 
-- Summary of synchronized updates across the 5 planning files (and any created `plan-<slug>.md`) and what was pruned.
+- **Exact full absolute file paths on disk** (in plain text / inline code, e.g., `<worktree_root>/AGENTS.md`, `<worktree_root>/ARCHITECTURE.md`, `<worktree_root>/docs/design-docs/design.md`, `<worktree_root>/docs/exec-plans/active/plan.md`, `<worktree_root>/docs/verification.md`, plus any newly created `<worktree_root>/docs/exec-plans/active/plan-<slug>.md`) for all planning artifacts so the user can open the exact worktree files directly without relying on app editor tabs, along with a summary of synchronized updates and what was pruned.
 - Updated components, contracts (`C-XX`), and invariants (`A-XX`).
 - Ordered milestones (`M-0X`) and dependencies.
 - Planned verification commands, negative cases, and what remains unimplemented.
