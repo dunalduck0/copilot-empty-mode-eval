@@ -5,6 +5,7 @@ tools:
   - read
   - edit
   - search
+target: github-copilot
 hooks:
   Stop:
     - type: command

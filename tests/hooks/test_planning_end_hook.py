@@ -66,6 +66,8 @@ def _parse_agent_markdown(path: Path) -> tuple[dict[str, Any], str]:
             data["name"] = line.split(":", 1)[1].strip().strip("\"'")
         elif line.startswith("description:"):
             data["description"] = line.split(":", 1)[1].strip().strip("\"'")
+        elif line.startswith("target:"):
+            data["target"] = line.split(":", 1)[1].strip().strip("\"'")
         elif line.startswith("tools:"):
             inline = line.split(":", 1)[1].strip()
             if inline.startswith("[") and inline.endswith("]"):
@@ -300,6 +302,7 @@ class PlanningEndHookTests(unittest.TestCase):
                 self.assertEqual(fm.get("name"), agent_name)
                 self.assertIsInstance(fm.get("description"), str)
                 self.assertTrue(fm["description"].strip())
+                self.assertEqual(fm.get("target"), "github-copilot")
 
                 tools = fm.get("tools")
                 self.assertIsInstance(tools, list)
