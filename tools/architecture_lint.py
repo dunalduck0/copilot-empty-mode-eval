@@ -2,16 +2,18 @@
 
 Rules enforced:
 - A-01 (Component dependency direction and declared component set):
-  Only the declared files for the five components (`contracts`, `config`,
-  `providers.direct_responses`, `providers.copilot_empty`, `cli`) plus package
-  entrypoints (`__init__.py`, `__main__.py`, `providers/__init__.py`) may exist
-  under `empty_mode_eval/`, and internal imports must match the unified table in
+  Only the declared files for the six components (`contracts`, `config`,
+  `providers.direct_responses`, `providers.copilot_empty`,
+  `providers.copilot_default`, `cli`) plus package entrypoints (`__init__.py`,
+  `__main__.py`, `providers/__init__.py`) may exist under `empty_mode_eval/`,
+  and internal imports must match the unified table in
   `docs/design-docs/design.md`.
 - A-02 (Provider and vendor SDK isolation):
-  `providers.direct_responses` and `providers.copilot_empty` must never import
-  one another. `openai` and `azure.*` (`azure.identity`) imports are confined to
+  `providers.direct_responses`, `providers.copilot_empty`, and
+  `providers.copilot_default` must never import one another. `openai` and
+  `azure.*` (`azure.identity`) imports are confined to
   `providers/direct_responses.py`, and Copilot SDK (`copilot`) imports are
-  confined to `providers/copilot_empty.py`.
+  confined to `providers/copilot_empty.py` and `providers/copilot_default.py`.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ DECLARED_MODULE_NAMES: dict[str, str] = {
     "providers/__init__.py": "providers.__init__",
     "providers/direct_responses.py": "providers.direct_responses",
     "providers/copilot_empty.py": "providers.copilot_empty",
+    "providers/copilot_default.py": "providers.copilot_default",
     "cli.py": "cli",
 }
 
@@ -47,23 +50,39 @@ ALLOWED_INTERNAL_IMPORTS: dict[str, frozenset[str]] = {
     "providers/__init__.py": frozenset(),
     "providers/direct_responses.py": frozenset({"contracts", "config"}),
     "providers/copilot_empty.py": frozenset({"contracts", "config"}),
+    "providers/copilot_default.py": frozenset({"contracts", "config"}),
     "cli.py": frozenset(
         {
             "contracts",
             "config",
             "providers.direct_responses",
             "providers.copilot_empty",
+            "providers.copilot_default",
         }
     ),
 }
 
+PROVIDER_COMPONENTS: frozenset[str] = frozenset(
+    {
+        "providers.direct_responses",
+        "providers.copilot_empty",
+        "providers.copilot_default",
+    }
+)
+
 DECLARED_DIRECTORIES: frozenset[str] = frozenset({"", "providers"})
 
 DIRECT_RESPONSES_VENDOR_PREFIXES: tuple[str, ...] = ("openai", "azure")
-COPILOT_EMPTY_VENDOR_PREFIXES: tuple[str, ...] = (
+COPILOT_VENDOR_PREFIXES: tuple[str, ...] = (
     "copilot",
     "github_copilot",
     "microsoft_copilot",
+)
+COPILOT_VENDOR_OWNER_FILES: frozenset[str] = frozenset(
+    {
+        "providers/copilot_empty.py",
+        "providers/copilot_default.py",
+    }
 )
 BARE_INTERNAL_NAMES: frozenset[str] = frozenset(
     {
@@ -73,6 +92,7 @@ BARE_INTERNAL_NAMES: frozenset[str] = frozenset(
         "providers",
         "direct_responses",
         "copilot_empty",
+        "copilot_default",
         "__main__",
     }
 )
@@ -130,10 +150,14 @@ def _normalize_internal_target(raw_target: str) -> str | None:
         return "providers.direct_responses"
     if remainder == "copilot_empty" or remainder.startswith("copilot_empty."):
         return "providers.copilot_empty"
+    if remainder == "copilot_default" or remainder.startswith("copilot_default."):
+        return "providers.copilot_default"
     if remainder.startswith("providers.direct_responses"):
         return "providers.direct_responses"
     if remainder.startswith("providers.copilot_empty"):
         return "providers.copilot_empty"
+    if remainder.startswith("providers.copilot_default"):
+        return "providers.copilot_default"
     if remainder == "contracts" or remainder.startswith("contracts."):
         return "contracts"
     if remainder == "config" or remainder.startswith("config."):
@@ -251,8 +275,8 @@ def _lint_file_imports(
                     )
                 continue
 
-            if _matches_prefix(target, COPILOT_EMPTY_VENDOR_PREFIXES):
-                if rel_posix != "providers/copilot_empty.py":
+            if _matches_prefix(target, COPILOT_VENDOR_PREFIXES):
+                if rel_posix not in COPILOT_VENDOR_OWNER_FILES:
                     violations.append(
                         ArchitectureViolation(
                             rule_id="A-02",
@@ -260,11 +284,13 @@ def _lint_file_imports(
                             line=node.lineno,
                             message=(
                                 f"Component '{caller_name}' imports Copilot SDK '{target}', "
-                                f"which is confined to 'providers.copilot_empty'."
+                                f"which is confined to 'providers.copilot_empty' and "
+                                f"'providers.copilot_default'."
                             ),
                             remediation=(
                                 "Move Copilot SDK imports to "
-                                "src/empty_mode_eval/providers/copilot_empty.py and depend "
+                                "src/empty_mode_eval/providers/copilot_empty.py or "
+                                "src/empty_mode_eval/providers/copilot_default.py and depend "
                                 "on empty_mode_eval.contracts instead."
                             ),
                         )
@@ -275,12 +301,9 @@ def _lint_file_imports(
             if internal_target is None:
                 continue
 
-            if (
-                caller_name == "providers.direct_responses"
-                and internal_target in {"providers.copilot_empty", "providers"}
-            ) or (
-                caller_name == "providers.copilot_empty"
-                and internal_target in {"providers.direct_responses", "providers"}
+            if caller_name in PROVIDER_COMPONENTS and (
+                internal_target in (PROVIDER_COMPONENTS - {caller_name})
+                or internal_target in {"providers", "providers.__init__"}
             ):
                 violations.append(
                     ArchitectureViolation(
@@ -292,9 +315,10 @@ def _lint_file_imports(
                             f"'{internal_target}', violating provider mutual isolation."
                         ),
                         remediation=(
-                            "Remove cross-provider imports between providers.direct_responses "
-                            "and providers.copilot_empty; share contracts only via "
-                            "empty_mode_eval.contracts and empty_mode_eval.config."
+                            "Remove cross-provider imports between providers.direct_responses, "
+                            "providers.copilot_empty, and providers.copilot_default; share "
+                            "contracts only via empty_mode_eval.contracts and "
+                            "empty_mode_eval.config."
                         ),
                     )
                 )
@@ -371,9 +395,10 @@ def lint_package(target: Path) -> list[ArchitectureViolation]:
                                 f"empty_mode_eval/."
                             ),
                             remediation=(
-                                "Remove the undeclared directory; only the five declared "
+                                "Remove the undeclared directory; only the six declared "
                                 "components (contracts, config, providers.direct_responses, "
-                                "providers.copilot_empty, cli) are permitted."
+                                "providers.copilot_empty, providers.copilot_default, cli) "
+                                "are permitted."
                             ),
                         )
                     )
@@ -391,11 +416,12 @@ def lint_package(target: Path) -> list[ArchitectureViolation]:
                     message=(
                         f"Undeclared module or component '{rel_posix}' under empty_mode_eval/ "
                         f"(only contracts, config, providers.direct_responses, "
-                        f"providers.copilot_empty, and cli are permitted)."
+                        f"providers.copilot_empty, providers.copilot_default, and cli are "
+                        f"permitted)."
                     ),
                     remediation=(
                         "Delete the undeclared module/subpackage or move its code into one "
-                        "of the five declared components in docs/design-docs/design.md."
+                        "of the six declared components in docs/design-docs/design.md."
                     ),
                 )
             )

@@ -1,4 +1,4 @@
-"""CLI composition root, side-by-side comparison printer, and verification runner (`C-05`)."""
+"""CLI composition root, 3-way side-by-side comparison printer, and verification runner (`C-06`)."""
 
 from __future__ import annotations
 
@@ -16,12 +16,14 @@ from empty_mode_eval.contracts import (
     ExecutionResult,
     ProviderError,
 )
+from empty_mode_eval.providers.copilot_default import CopilotDefaultProvider
 from empty_mode_eval.providers.copilot_empty import CopilotEmptyProvider
 from empty_mode_eval.providers.direct_responses import DirectResponsesProvider
 
 DEFAULT_PROMPT: Final[str] = (
-    "Explain in two sentences why deterministic single-round evaluations "
-    "simplify model parity testing."
+    "Read pyproject.toml in the current workspace without modifying any files and "
+    "summarize the project name, Python version requirement, and runtime dependencies "
+    "in two sentences."
 )
 
 _URL_PATTERN: Final[re.Pattern[str]] = re.compile(r"https?://\S+", re.IGNORECASE)
@@ -57,6 +59,13 @@ def _redact_configured_secrets(text: str, config: RuntimeConfig | None = None) -
     return redacted
 
 
+def _format_tool_calls(tool_calls: tuple[str, ...], config: RuntimeConfig) -> str:
+    if not tool_calls:
+        return "0 (none)"
+    redacted_names = ", ".join(_redact_configured_secrets(name, config) for name in tool_calls)
+    return f"{len(tool_calls)} ({redacted_names})"
+
+
 def _redact_response_text(text: str, config: RuntimeConfig) -> str:
     """Redact configured endpoint/deployment/token secrets while preserving public URLs."""
     return _redact_configured_secrets(text, config)
@@ -73,41 +82,64 @@ def _render_repetition_report(
     total_repetitions: int,
     config: RuntimeConfig,
     direct_result: ExecutionResult,
-    copilot_result: ExecutionResult,
+    copilot_empty_result: ExecutionResult,
+    copilot_default_result: ExecutionResult,
 ) -> str:
-    rows: tuple[tuple[str, str, str], ...] = (
-        ("provider_name", direct_result.provider_name, copilot_result.provider_name),
-        ("elapsed_ms", f"{direct_result.elapsed_ms:.2f}", f"{copilot_result.elapsed_ms:.2f}"),
+    rows: tuple[tuple[str, str, str, str], ...] = (
+        (
+            "provider_name",
+            direct_result.provider_name,
+            copilot_empty_result.provider_name,
+            copilot_default_result.provider_name,
+        ),
+        (
+            "elapsed_ms",
+            f"{direct_result.elapsed_ms:.2f}",
+            f"{copilot_empty_result.elapsed_ms:.2f}",
+            f"{copilot_default_result.elapsed_ms:.2f}",
+        ),
         (
             "finish_reason",
             _format_optional_value(direct_result.finish_reason),
-            _format_optional_value(copilot_result.finish_reason),
+            _format_optional_value(copilot_empty_result.finish_reason),
+            _format_optional_value(copilot_default_result.finish_reason),
+        ),
+        (
+            "tool_calls",
+            _format_tool_calls(direct_result.tool_calls, config),
+            _format_tool_calls(copilot_empty_result.tool_calls, config),
+            _format_tool_calls(copilot_default_result.tool_calls, config),
         ),
         (
             "input_tokens",
             _format_optional_value(direct_result.usage.input_tokens),
-            _format_optional_value(copilot_result.usage.input_tokens),
+            _format_optional_value(copilot_empty_result.usage.input_tokens),
+            _format_optional_value(copilot_default_result.usage.input_tokens),
         ),
         (
             "output_tokens",
             _format_optional_value(direct_result.usage.output_tokens),
-            _format_optional_value(copilot_result.usage.output_tokens),
+            _format_optional_value(copilot_empty_result.usage.output_tokens),
+            _format_optional_value(copilot_default_result.usage.output_tokens),
         ),
         (
             "cached_tokens",
             _format_optional_value(direct_result.usage.cached_tokens),
-            _format_optional_value(copilot_result.usage.cached_tokens),
+            _format_optional_value(copilot_empty_result.usage.cached_tokens),
+            _format_optional_value(copilot_default_result.usage.cached_tokens),
         ),
         (
             "reasoning_tokens",
             _format_optional_value(direct_result.usage.reasoning_tokens),
-            _format_optional_value(copilot_result.usage.reasoning_tokens),
+            _format_optional_value(copilot_empty_result.usage.reasoning_tokens),
+            _format_optional_value(copilot_default_result.usage.reasoning_tokens),
         ),
     )
 
     col0_width = max(len("field"), *(len(row[0]) for row in rows))
     col1_width = max(len(direct_result.provider_name), *(len(row[1]) for row in rows))
-    col2_width = max(len(copilot_result.provider_name), *(len(row[2]) for row in rows))
+    col2_width = max(len(copilot_empty_result.provider_name), *(len(row[2]) for row in rows))
+    col3_width = max(len(copilot_default_result.provider_name), *(len(row[3]) for row in rows))
 
     header_line = (
         f"=== Repetition {repetition_index}/{total_repetitions} "
@@ -118,16 +150,23 @@ def _render_repetition_report(
     table_header = (
         f"{'field':<{col0_width}} | "
         f"{direct_result.provider_name:<{col1_width}} | "
-        f"{copilot_result.provider_name:<{col2_width}}"
+        f"{copilot_empty_result.provider_name:<{col2_width}} | "
+        f"{copilot_default_result.provider_name:<{col3_width}}"
     )
-    divider = f"{'-' * col0_width}-+-{'-' * col1_width}-+-{'-' * col2_width}"
+    divider = f"{'-' * col0_width}-+-{'-' * col1_width}-+-{'-' * col2_width}-+-{'-' * col3_width}"
     formatted_rows = [
-        f"{metric:<{col0_width}} | {left:<{col1_width}} | {right:<{col2_width}}"
-        for metric, left, right in rows
+        (
+            f"{metric:<{col0_width}} | "
+            f"{direct_col:<{col1_width}} | "
+            f"{empty_col:<{col2_width}} | "
+            f"{default_col:<{col3_width}}"
+        )
+        for metric, direct_col, empty_col, default_col in rows
     ]
 
     direct_text = _redact_response_text(direct_result.response_text, config)
-    copilot_text = _redact_response_text(copilot_result.response_text, config)
+    copilot_empty_text = _redact_response_text(copilot_empty_result.response_text, config)
+    copilot_default_text = _redact_response_text(copilot_default_result.response_text, config)
 
     lines = [
         header_line,
@@ -138,8 +177,11 @@ def _render_repetition_report(
         f"[{direct_result.provider_name} response_text]",
         direct_text,
         "",
-        f"[{copilot_result.provider_name} response_text]",
-        copilot_text,
+        f"[{copilot_empty_result.provider_name} response_text]",
+        copilot_empty_text,
+        "",
+        f"[{copilot_default_result.provider_name} response_text]",
+        copilot_default_text,
     ]
     return "\n".join(lines)
 
@@ -203,19 +245,22 @@ def _run_compare(args: argparse.Namespace) -> int:
             context_tier=config.context_tier,
         )
         direct_provider = DirectResponsesProvider(config)
-        copilot_provider = CopilotEmptyProvider(config)
+        copilot_empty_provider = CopilotEmptyProvider(config)
+        copilot_default_provider = CopilotDefaultProvider(config)
 
         reports: list[str] = []
         for repetition_index in range(1, repetitions + 1):
             direct_result = direct_provider.execute(request)
-            copilot_result = copilot_provider.execute(request)
+            copilot_empty_result = copilot_empty_provider.execute(request)
+            copilot_default_result = copilot_default_provider.execute(request)
             reports.append(
                 _render_repetition_report(
                     repetition_index=repetition_index,
                     total_repetitions=repetitions,
                     config=config,
                     direct_result=direct_result,
-                    copilot_result=copilot_result,
+                    copilot_empty_result=copilot_empty_result,
+                    copilot_default_result=copilot_default_result,
                 )
             )
     except (ConfigurationError, ProviderError, ValueError) as exc:
@@ -242,43 +287,50 @@ def _run_check() -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Build the `empty-mode-eval` CLI argument parser (`C-05`)."""
+    """Build the `empty-mode-eval` CLI argument parser (`C-06`)."""
     parser = argparse.ArgumentParser(
         prog="empty-mode-eval",
         description=(
-            "Compare 1-round Direct Azure OpenAI Responses API calls against "
-            "Microsoft Copilot SDK mode='empty' on Copilot's built-in endpoint."
+            "Run a 3-way comparison of 1-round Direct Azure OpenAI Responses API calls, "
+            "Microsoft Copilot SDK mode='empty', and Microsoft Copilot SDK default agentic "
+            "mode on Copilot's built-in endpoint."
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     subparsers.add_parser(
         "validate-config",
-        help="Validate environment variables and parity constraints without network calls.",
+        help="Validate environment variables and 3-way parity constraints without network calls.",
     )
 
     compare_parser = subparsers.add_parser(
         "compare",
-        help="Run 1-round comparison across Direct Azure Responses and Copilot empty mode.",
+        help=(
+            "Run 3-way comparison across Direct Azure Responses, Copilot empty mode, "
+            "and Copilot default agentic mode."
+        ),
     )
     compare_parser.add_argument(
         "--prompt",
         type=str,
         default=None,
-        help="1-round user prompt text (defaults to deterministic built-in prompt).",
+        help="User prompt text (defaults to deterministic read-only local-workspace prompt).",
     )
     compare_parser.add_argument(
         "--system-prompt",
         dest="system_prompt",
         type=str,
         default=None,
-        help="Optional system prompt passed to both providers.",
+        help=(
+            "Optional system prompt (passed as instructions to Direct Azure Responses, "
+            "mode='replace' in Copilot empty mode, and mode='append' in Copilot default mode)."
+        ),
     )
     compare_parser.add_argument(
         "--repetitions",
         type=int,
         default=1,
-        help="Number of sequential 1-round repetitions to execute (>= 1).",
+        help="Number of sequential 3-way repetitions to execute (>= 1).",
     )
     compare_parser.add_argument(
         "--live",
@@ -296,7 +348,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the `empty-mode-eval` CLI and return an exit status code (`C-05`)."""
+    """Run the `empty-mode-eval` CLI and return an exit status code (`C-06`)."""
     parser = build_parser()
     try:
         args = parser.parse_args(list(argv) if argv is not None else None)
