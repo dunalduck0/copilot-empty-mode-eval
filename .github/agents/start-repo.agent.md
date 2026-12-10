@@ -23,9 +23,10 @@ Use this custom agent **only** to create the initial 5 planning artifacts for a 
 - **Creation only (never overwrite or update existing planning files):** Inspect the target directory first.
   - **When all 5 planning files are missing:** create `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/exec-plans/active/plan.md`, and `docs/verification.md`.
   - **When any of the 5 planning files already exist on disk:** **stop immediately without modifying any files and return an explicit error** listing the existing planning artifacts and directing the caller to use `plan-feature` to update the repository's architecture or plan.
+- **Single source of truth for execution status and milestone IDs:** `docs/exec-plans/active/plan.md` is the **only** file that tracks `Status:` (`draft` / `approved` / `completed`), approval state, milestone IDs/ranges (`M-01`, `M-02`, ...), and the `Progress log`. Keep `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, and `docs/verification.md` as **timeless specifications** describing project rules, target architecture, component contracts (`C-XX`), invariants (`A-XX`), and verification commands, pointing to `docs/exec-plans/active/plan.md` for current execution and enforcement status. Never include `Status:` headers (`proposed`, `draft`, `implemented`, `enforced`), `Enforcement status:` lines, draft-approval banners, or milestone IDs/ranges (`M-01`, `M-01..M-08`, etc.) in those four timeless files.
 - Ask one short, combined question only for missing decisions that materially change the first use case, runtime, domains, or external boundaries. Record reasonable defaults as assumptions.
 - This custom agent writes documentation and a milestone plan only. Do not implement application code, linters, structural tests, or CI.
-- **Markdown describes rules; it does not enforce them.** Enforcement exists only after implementation adds executable checks and runs them. Mark proposed commands as planned, never as passing.
+- **Markdown describes rules; it does not enforce them.** Enforcement exists only after implementation adds executable checks and runs them. Keep execution/enforcement status and planned-vs-completed tracking exclusively in `docs/exec-plans/active/plan.md`, never in the four timeless specification files.
 - Prefer invariants at component boundaries and allow implementation freedom inside them. Do not impose layers or abstractions that the first use case does not need.
 
 ## Steps
@@ -46,11 +47,11 @@ docs/
   verification.md
 ```
 
-Keep `AGENTS.md` a short map to these documents and state the operating rule: build the enforcement harness (architecture linter, structural tests, and CI gate) first, and run the verification gate defined in `docs/verification.md` on every subsequent milestone commit and PR. `ARCHITECTURE.md` briefly names the architecture and links to `docs/design-docs/design.md`; the detailed design lives in one place. In `docs/design-docs/design.md`, include the proposed source directory tree for implementation. Do not create product-code directories or empty placeholder files unless an implementation milestone requires them.
+Keep `AGENTS.md` a short, timeless map to these documents and state the operating rule: build the enforcement harness (architecture linter, structural tests, and CI gate) first, and run the verification gate defined in `docs/verification.md` on every subsequent milestone commit and PR. `ARCHITECTURE.md` briefly names the target architecture and links to `docs/design-docs/design.md` (detailed design) and `docs/exec-plans/active/plan.md` (current execution and enforcement status). Keep `AGENTS.md` and `ARCHITECTURE.md` free of `Status:` headers, `Enforcement status:` lines, draft-approval banners, and milestone IDs/ranges (`M-01`, etc.). In `docs/design-docs/design.md`, include the target source directory tree for implementation. Do not create product-code directories or empty placeholder files unless an implementation milestone requires them.
 
 ### 2. Design the architecture
 
-In `docs/design-docs/design.md`, state the initial product scope and show:
+In `docs/design-docs/design.md`, write a timeless target architecture specification (no `Status:` header, `Enforcement status:` line, or milestone IDs/ranges; link to `docs/exec-plans/active/plan.md` for execution and enforcement status). State the initial product scope and show:
 
 - A proposed directory tree with each domain/component's responsibility.
 - A Mermaid diagram of components and allowed dependency direction. Every node in the Mermaid component diagram must use the **exact component name** from the Components table (no informal prose aliases or external non-component nodes), and every arrow in the diagram must match the `Callers (allowed importers)` column 1-to-1.
@@ -84,11 +85,13 @@ In `docs/verification.md`, make a table mapping each architecture rule (`A-XX`) 
 | Rule / contract | Positive case | Negative case | Command | Expected result |
 |---|---|---|---|---|
 
-Use exact commands and observable results. Treat this file as a stable verification specification: do not add a mutable run-status header or mark checks as planned, not run, passed, or failed. Record execution status and evidence only in the plan's `Progress log`. Verification must show both that valid structure is accepted and representative violations are rejected, with the expected diagnostic.
+Use exact commands and observable results. Treat `docs/verification.md` as a timeless verification specification: do not add `Status:` headers, `Enforcement status:` lines, milestone IDs/ranges (`M-01`, `M-01..M-08`, etc.), or mutable run-status markers (`planned`, `not run`, `passed`, `failed`). Point to `docs/exec-plans/active/plan.md` for current execution status and record evidence only in the plan's `Progress log`. Verification must show both that valid structure is accepted and representative violations are rejected, with the expected diagnostic.
 
 ### 6. Review and hand off
 
 Check that:
+
+- `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, and `docs/verification.md` are timeless specifications with zero `Status:` headers, `Enforcement status:` lines, draft-approval banners, or milestone IDs/ranges (`M-XX`); execution/approval/enforcement status and milestone tracking live exclusively in `docs/exec-plans/active/plan.md`.
 
 - `docs/design-docs/design.md` uses a **single unified Components and contracts table** with columns `| Contract ID | Component | Owning file / path | Callers (allowed importers) | Public interface, inputs/outputs, and error behavior |` where every `C-XX` contract ID is anchored directly to its component and owning file path, and does not contain a separate detached contract-ID table (`C-01`..`C-05`) disconnected from the Components table.
 - Every node in the Mermaid component diagram uses the **exact component name** from the Components table (no informal prose aliases or external non-component nodes), and every arrow in the diagram matches the `Callers (allowed importers)` column 1-to-1.

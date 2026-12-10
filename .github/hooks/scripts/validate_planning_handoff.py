@@ -19,6 +19,12 @@ ARTIFACT_KEY_MAP = {
     "plan": "docs/exec-plans/active/plan.md",
     "verification": "docs/verification.md",
 }
+TIMELESS_SPECS = (
+    "AGENTS.md",
+    "ARCHITECTURE.md",
+    "docs/design-docs/design.md",
+    "docs/verification.md",
+)
 WRITE_TOOLS = frozenset(
     {
         "create",
@@ -33,6 +39,18 @@ WRITE_TOOLS = frozenset(
     }
 )
 MAX_CONSECUTIVE_BLOCKS = 2
+_CODE_FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
+_STATUS_HEADER_RE = re.compile(
+    r"(?:^[ \t]*(?:[-*+][ \t]+)?|[ \t]{2,}|[|][ \t]*)[*_]*(?:Enforcement\s+)?Status[*_]*\s*:"
+    r"[*_]*\s*[*_]*(?:proposed|draft|not\s+implemented|implemented|enforced|pending|approved|"
+    r"completed|in\s+progress|planned|not\s+run|passed|failed)\b",
+    re.I | re.M,
+)
+_ENFORCEMENT_STATUS_RE = re.compile(
+    r"(?:^[ \t]*(?:[-*+][ \t]+)?|[ \t]{2,}|[|][ \t]*)[*_]*Enforcement\s+status[*_]*\s*:",
+    re.I | re.M,
+)
+_MILESTONE_ID_RE = re.compile(r"(?<![A-Za-z0-9_-])M-\d{2}(?![A-Za-z0-9_-])")
 _HANDOFF_JSON_RE = re.compile(
     r"(?:^|\r?\n)```planning-handoff-json[ \t]*\r?\n(.*?)\r?\n```[ \t]*(?=\r?\n|\Z)", re.DOTALL
 )
@@ -211,9 +229,22 @@ def validate_planning_artifacts(root: Path) -> list[str]:
             "docs/verification.md is missing the verification table.",
         ),
     )
-    return issues + [
-        msg for rel, pred, msg in checks if rel in contents and not pred(contents[rel])
-    ]
+    issues.extend(msg for rel, pred, msg in checks if rel in contents and not pred(contents[rel]))
+    for rel in TIMELESS_SPECS:
+        if rel not in contents:
+            continue
+        prose = _CODE_FENCE_RE.sub("", contents[rel])
+        if _STATUS_HEADER_RE.search(prose) or _ENFORCEMENT_STATUS_RE.search(prose):
+            issues.append(
+                f"{rel} must stay timeless and must not contain 'Status:' or "
+                "'Enforcement status:' lines; track status only in docs/exec-plans/active/plan.md."
+            )
+        if m := _MILESTONE_ID_RE.search(prose):
+            issues.append(
+                f"{rel} must stay timeless and must not contain milestone IDs "
+                f"(found '{m.group(0)}'); track milestones only in docs/exec-plans/active/plan.md."
+            )
+    return issues
 
 
 def validate_handoff_message(final_msg: str, raw_cwd: str, root: Path, agent: str) -> list[str]:
