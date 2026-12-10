@@ -104,3 +104,23 @@ Give the user a compact handoff:
 - Assumptions and genuine blockers.
 
 State plainly that any new or changed architecture rules are **designed, not enforced** until the planned lint/structural tests are implemented, run, and included in the repository gate.
+
+Always end a completed `plan-feature` handoff message with this exact fenced `planning-handoff-json` block populated with the real full absolute paths on disk (listing any newly created or updated `docs/exec-plans/active/plan-<slug>.md` files in `"feature_plans"`) and the active contract, invariant, and milestone IDs:
+
+```planning-handoff-json
+{
+  "skill": "plan-feature",
+  "status": "designed_not_enforced",
+  "artifacts": {
+    "agents": "<full absolute path to AGENTS.md>",
+    "architecture": "<full absolute path to ARCHITECTURE.md>",
+    "design": "<full absolute path to docs/design-docs/design.md>",
+    "plan": "<full absolute path to docs/exec-plans/active/plan.md>",
+    "verification": "<full absolute path to docs/verification.md>",
+    "feature_plans": []
+  },
+  "contracts": ["C-01"],
+  "invariants": ["A-01"],
+  "milestones": ["M-01"]
+}
+```
