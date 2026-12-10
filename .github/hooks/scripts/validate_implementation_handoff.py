@@ -155,7 +155,11 @@ def _extract_progress_log(plan_text: str) -> str | None:
 
 def _has_done_entry(progress_log: str, item_id: str) -> bool:
     return bool(
-        re.search(rf"(?m)^[^\r\n]*\b{re.escape(item_id)}\b[`*_\s:|-]+\bDONE\b", progress_log)
+        re.search(
+            rf"(?m)^[ \t]*[-*+][ \t]+\d{{4}}-\d{{2}}-\d{{2}}[ \t]+"
+            rf"[`*_]*{re.escape(item_id)}\b[`*_ \t:|-]+\bDONE\b",
+            progress_log,
+        )
     )
 
 
