@@ -176,7 +176,7 @@ def _write_transcript(path: Path, events: list[dict[str, Any] | str]) -> Path:
 def _build_handoff_payload(
     root: Path,
     *,
-    skill: str = "start-repo",
+    agent: str = "start-repo",
     status: str = "designed_not_enforced",
     use_forward_slashes: bool = False,
     feature_plans: list[str] | None = None,
@@ -194,7 +194,7 @@ def _build_handoff_payload(
         artifacts["feature_plans"] = feature_plans
 
     return {
-        "skill": skill,
+        "agent": agent,
         "status": status,
         "artifacts": artifacts,
         "contracts": ["C-01", "C-02"] if contracts is None else contracts,
@@ -206,7 +206,7 @@ def _build_handoff_payload(
 def _build_complete_handoff(
     root: Path,
     *,
-    skill: str = "start-repo",
+    agent: str = "start-repo",
     use_forward_slashes: bool = False,
     payload_override: dict[str, Any] | None = None,
     trailing_text: str = "",
@@ -215,7 +215,7 @@ def _build_complete_handoff(
         payload_override
         if payload_override is not None
         else _build_handoff_payload(
-            root, skill=skill, use_forward_slashes=use_forward_slashes
+            root, agent=agent, use_forward_slashes=use_forward_slashes
         )
     )
     json_block = json.dumps(payload, indent=2)
@@ -312,19 +312,22 @@ class PlanningEndHookTests(unittest.TestCase):
 
                 hooks = fm.get("hooks")
                 self.assertIsInstance(hooks, dict)
-                agent_stop = hooks.get("agentStop")
-                self.assertIsInstance(agent_stop, list)
-                self.assertGreaterEqual(len(agent_stop), 1)
-                entry = agent_stop[0]
+                self.assertNotIn("agentStop", hooks)
+                stop_entries = hooks.get("Stop")
+                self.assertIsInstance(stop_entries, list)
+                self.assertGreaterEqual(len(stop_entries), 1)
+                entry = stop_entries[0]
                 self.assertEqual(entry.get("type"), "command")
                 expected_arg = f"validate_planning_handoff.py --agent {agent_name}"
                 self.assertIn(expected_arg, str(entry.get("command", "")))
                 self.assertIn(expected_arg, str(entry.get("windows", "")))
-                self.assertGreater(int(entry.get("timeoutSec", 0)), 0)
+                self.assertNotIn("timeoutSec", entry)
+                self.assertEqual(int(entry.get("timeout", 0)), 15)
 
-                # Latest instructions synced from origin/main (57e6d5eb).
+                # Latest instructions synced from origin/main (57e6d5eb) with agent schema.
                 self.assertIn("```planning-handoff-json", body)
-                self.assertIn(f'"skill": "{agent_name}"', body)
+                self.assertIn(f'"agent": "{agent_name}"', body)
+                self.assertNotIn('"skill":', body)
                 self.assertIn("Exact full absolute file paths on disk", body)
                 self.assertIn("single unified Components and contracts table", body)
                 self.assertIn("1-to-1", body)
@@ -390,7 +393,7 @@ class PlanningEndHookTests(unittest.TestCase):
                     root = Path(tmp)
                     _write_valid_artifacts(root)
                     handoff = _build_complete_handoff(
-                        root, skill=agent_name, use_forward_slashes=forward_slashes
+                        root, agent=agent_name, use_forward_slashes=forward_slashes
                     )
                     transcript = _write_transcript(
                         root / "events.jsonl",
@@ -413,7 +416,7 @@ class PlanningEndHookTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_valid_artifacts(root)
-            valid_handoff = _build_complete_handoff(root, skill="plan-feature")
+            valid_handoff = _build_complete_handoff(root, agent="plan-feature")
 
             # 1. Claude Code subagentStop format (last_assistant_message + agent_name, no transcript).
             r_cc_ok = validator.evaluate_hook(
@@ -518,7 +521,7 @@ class PlanningEndHookTests(unittest.TestCase):
                 root / "trailing.jsonl",
                 _agent_turn_events(
                     _build_complete_handoff(
-                        root, skill="start-repo", trailing_text="Extra text after block."
+                        root, agent="start-repo", trailing_text="Extra text after block."
                     ),
                 ),
             )
@@ -533,7 +536,7 @@ class PlanningEndHookTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_valid_artifacts(root)
-            payload = _build_handoff_payload(root, skill="start-repo")
+            payload = _build_handoff_payload(root, agent="start-repo")
             payload["artifacts"]["agents"] = "AGENTS.md"
             payload["artifacts"]["verification"] = "docs/verification.md"
             transcript = _write_transcript(
@@ -558,7 +561,7 @@ class PlanningEndHookTests(unittest.TestCase):
             _write_valid_artifacts(root)
             payload = _build_handoff_payload(
                 root,
-                skill="start-repo",  # mismatches active plan-feature
+                agent="start-repo",  # mismatches active plan-feature
                 status="enforced",
                 contracts=["C-1", "bad"],
                 invariants=[],
@@ -576,11 +579,26 @@ class PlanningEndHookTests(unittest.TestCase):
             )
             self.assertEqual(result.get("decision"), "block")
             reason = result["reason"]
-            self.assertIn("planning-handoff-json.skill", reason)
+            self.assertIn("planning-handoff-json.agent", reason)
             self.assertIn("planning-handoff-json.status", reason)
             self.assertIn("planning-handoff-json.contracts", reason)
             self.assertIn("planning-handoff-json.invariants", reason)
             self.assertIn("planning-handoff-json.milestones", reason)
+
+            # Legacy "skill" key without "agent" must be rejected.
+            legacy_payload = _build_handoff_payload(root, agent="plan-feature")
+            legacy_payload["skill"] = legacy_payload.pop("agent")
+            r_legacy = validator.evaluate_hook(
+                {
+                    "cwd": str(root),
+                    "agent_name": "plan-feature",
+                    "last_assistant_message": _build_complete_handoff(
+                        root, payload_override=legacy_payload
+                    ),
+                }
+            )
+            self.assertEqual(r_legacy.get("decision"), "block")
+            self.assertIn("planning-handoff-json.agent", r_legacy["reason"])
 
     def test_optional_feature_plans_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -592,7 +610,7 @@ class PlanningEndHookTests(unittest.TestCase):
             # Valid existing absolute feature_plan path passes (with forward slashes).
             ok_payload = _build_handoff_payload(
                 root,
-                skill="plan-feature",
+                agent="plan-feature",
                 feature_plans=[str(feature_plan.resolve()).replace("\\", "/")],
             )
             t_ok = _write_transcript(
@@ -612,7 +630,7 @@ class PlanningEndHookTests(unittest.TestCase):
             # Relative, missing, or outside active dir feature_plans fail.
             bad_payload = _build_handoff_payload(
                 root,
-                skill="plan-feature",
+                agent="plan-feature",
                 feature_plans=[
                     "docs/exec-plans/active/plan-auth.md",
                     str((root / "docs/exec-plans/active/plan-missing.md").resolve()),
@@ -641,7 +659,7 @@ class PlanningEndHookTests(unittest.TestCase):
             (root / "docs/verification.md").unlink()
             transcript = _write_transcript(
                 root / "events.jsonl",
-                _agent_turn_events(_build_complete_handoff(root, skill="start-repo")),
+                _agent_turn_events(_build_complete_handoff(root, agent="start-repo")),
             )
             result = validator.evaluate_hook(
                 {
@@ -672,7 +690,7 @@ class PlanningEndHookTests(unittest.TestCase):
             )
             transcript = _write_transcript(
                 root / "events.jsonl",
-                _agent_turn_events(_build_complete_handoff(root, skill="plan-feature")),
+                _agent_turn_events(_build_complete_handoff(root, agent="plan-feature")),
             )
             result = validator.evaluate_hook(
                 {
@@ -722,7 +740,7 @@ class PlanningEndHookTests(unittest.TestCase):
             t3 = _write_transcript(
                 root / "events_commentary.jsonl",
                 _agent_turn_events(
-                    _build_complete_handoff(root, skill="plan-feature"),
+                    _build_complete_handoff(root, agent="plan-feature"),
                     phase="commentary",
                 ),
             )
@@ -790,7 +808,7 @@ class PlanningEndHookTests(unittest.TestCase):
             self.assertEqual(r_silent.get("decision"), "block")
 
     def test_retry_revalidates_and_caps_at_max_consecutive_blocks(self) -> None:
-        for hook_type in ("agentStop", "subagentStop"):
+        for hook_type in ("Stop", "SubagentStop", "agentStop", "subagentStop"):
             with self.subTest(hook_type=hook_type):
                 with tempfile.TemporaryDirectory() as tmp:
                     root = Path(tmp)
@@ -801,11 +819,11 @@ class PlanningEndHookTests(unittest.TestCase):
                     t1 = _write_transcript(root / "attempt1.jsonl", attempt1)
                     p1: dict[str, Any] = {
                         "cwd": str(root),
-                        "transcriptPath": str(t1),
+                        "transcript_path": str(t1),
                         "stop_hook_active": False,
                     }
-                    if hook_type == "subagentStop":
-                        p1["response"] = "Done."
+                    if hook_type in ("SubagentStop", "subagentStop"):
+                        p1["last_assistant_message"] = "Done."
                     r1 = validator.evaluate_hook(p1, agent="plan-feature")
                     self.assertEqual(r1.get("decision"), "block")
 
@@ -831,16 +849,18 @@ class PlanningEndHookTests(unittest.TestCase):
                     t2_bad = _write_transcript(root / "attempt2_bad.jsonl", attempt2_bad)
                     p2_bad: dict[str, Any] = {
                         "cwd": str(root),
-                        "transcriptPath": str(t2_bad),
+                        "transcript_path": str(t2_bad),
                         "stop_hook_active": True,
                     }
-                    if hook_type == "subagentStop":
-                        p2_bad["response"] = "Still forgot planning-handoff-json."
+                    if hook_type in ("SubagentStop", "subagentStop"):
+                        p2_bad["last_assistant_message"] = (
+                            "Still forgot planning-handoff-json."
+                        )
                     r2_bad = validator.evaluate_hook(p2_bad, agent="plan-feature")
                     self.assertEqual(r2_bad.get("decision"), "block")
 
                     # Attempt 2 fixed -> passes cleanly with {}.
-                    valid_handoff = _build_complete_handoff(root, skill="plan-feature")
+                    valid_handoff = _build_complete_handoff(root, agent="plan-feature")
                     attempt2_good = attempt1 + [
                         {
                             "type": "hook.end",
@@ -861,11 +881,11 @@ class PlanningEndHookTests(unittest.TestCase):
                     t2_good = _write_transcript(root / "attempt2_good.jsonl", attempt2_good)
                     p2_good: dict[str, Any] = {
                         "cwd": str(root),
-                        "transcriptPath": str(t2_good),
+                        "transcript_path": str(t2_good),
                         "stop_hook_active": True,
                     }
-                    if hook_type == "subagentStop":
-                        p2_good["response"] = valid_handoff
+                    if hook_type in ("SubagentStop", "subagentStop"):
+                        p2_good["last_assistant_message"] = valid_handoff
                     r2_good = validator.evaluate_hook(p2_good, agent="plan-feature")
                     self.assertEqual(r2_good, {})
 
@@ -890,11 +910,11 @@ class PlanningEndHookTests(unittest.TestCase):
                     t3 = _write_transcript(root / "attempt3.jsonl", attempt3)
                     p3: dict[str, Any] = {
                         "cwd": str(root),
-                        "transcriptPath": str(t3),
+                        "transcript_path": str(t3),
                         "stop_hook_active": True,
                     }
-                    if hook_type == "subagentStop":
-                        p3["response"] = "Still broken on attempt 3."
+                    if hook_type in ("SubagentStop", "subagentStop"):
+                        p3["last_assistant_message"] = "Still broken on attempt 3."
                     r3 = validator.evaluate_hook(p3, agent="plan-feature")
                     self.assertEqual(r3, {})
 
@@ -953,7 +973,7 @@ class PlanningEndHookTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_valid_artifacts(root)
-            valid_start = _build_complete_handoff(root, skill="start-repo")
+            valid_start = _build_complete_handoff(root, agent="start-repo")
             transcript = _write_transcript(
                 root / "events.jsonl",
                 _agent_turn_events(valid_start),

@@ -6,11 +6,11 @@ tools:
   - edit
   - search
 hooks:
-  agentStop:
+  Stop:
     - type: command
       command: "command -v python3 >/dev/null 2>&1 && exec python3 .github/hooks/scripts/validate_planning_handoff.py --agent plan-feature || exec python .github/hooks/scripts/validate_planning_handoff.py --agent plan-feature"
       windows: "python .github/hooks/scripts/validate_planning_handoff.py --agent plan-feature"
-      timeoutSec: 15
+      timeout: 15
 ---
 
 # Plan a Feature or Architecture Change (`plan-feature`)
@@ -119,7 +119,7 @@ Always end a completed `plan-feature` handoff message with this exact fenced `pl
 
 ```planning-handoff-json
 {
-  "skill": "plan-feature",
+  "agent": "plan-feature",
   "status": "designed_not_enforced",
   "artifacts": {
     "agents": "<full absolute path to AGENTS.md>",

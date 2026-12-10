@@ -6,11 +6,11 @@ tools:
   - edit
   - search
 hooks:
-  agentStop:
+  Stop:
     - type: command
       command: "command -v python3 >/dev/null 2>&1 && exec python3 .github/hooks/scripts/validate_planning_handoff.py --agent start-repo || exec python .github/hooks/scripts/validate_planning_handoff.py --agent start-repo"
       windows: "python .github/hooks/scripts/validate_planning_handoff.py --agent start-repo"
-      timeoutSec: 15
+      timeout: 15
 ---
 
 # Start a New Repository (`start-repo`)
@@ -108,7 +108,7 @@ Always end a completed `start-repo` handoff message (not the existing-artifacts 
 
 ```planning-handoff-json
 {
-  "skill": "start-repo",
+  "agent": "start-repo",
   "status": "designed_not_enforced",
   "artifacts": {
     "agents": "<full absolute path to AGENTS.md>",
