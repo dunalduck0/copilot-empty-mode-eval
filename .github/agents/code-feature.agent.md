@@ -1,24 +1,27 @@
 ---
-name: implement-plan
-description: Implement milestones or tasks from an execution plan in docs/exec-plans/active/ written by the `start-repo` or `plan-feature` custom agent. Covers loading context, file ownership, starting from a failing check, running and observing the app, review, progress logging, merging, and closing the plan, all without asking the user questions. Use when asked to implement a milestone (M-0X) or task (T-0X), execute a plan, build a wave, or pick up a milestone/task.
+name: code-feature
+description: Implement milestones (M-0X) or tasks (T-0X) from an approved execution plan in `docs/exec-plans/active/` written by the `start-repo` or `plan-feature` custom agent. Covers loading context, file ownership, starting from a failing check, repeated verification harness execution, review, progress logging, and closing the plan without asking the user questions.
+tools:
+  - read
+  - edit
+  - search
+  - execute
+target: github-copilot
+hooks:
+  Stop:
+    - type: command
+      command: "command -v python3 >/dev/null 2>&1 && exec python3 .github/hooks/scripts/validate_implementation_handoff.py --agent code-feature || exec python .github/hooks/scripts/validate_implementation_handoff.py --agent code-feature"
+      windows: "python .github/hooks/scripts/validate_implementation_handoff.py --agent code-feature"
+      timeout: 15
 ---
 
-# Implement a Plan
+# Code a Plan or Feature (`code-feature`)
 
-**MUST / MUST NOT** are non-negotiable; an imperative with no keyword is a MUST. **SHOULD** may be skipped only with a `DECISION:` entry in the plan's `Progress log`.
+**MUST / MUST NOT** are non-negotiable; an imperative with no keyword is a MUST. **SHOULD** may be skipped only with a `DECISION:` entry in the active plan's `Progress log`.
 
 **Harness**: everything around the code that lets an agent work reliably (docs, commands, architecture lints, structural and unit tests, isolated runtime, logs).
 
-The verification gate commands, execution policy, and branch rules are defined in `AGENTS.md`, `docs/exec-plans/active/plan.md`, and `docs/verification.md`.
-
-## Files to open
-
-Open a file only when its row applies.
-
-| When | Open |
-|---|---|
-| The same check has failed twice in a row after two different fixes | [references/when-stuck.md](references/when-stuck.md) |
-| You are completing the final milestone (`M-0X`) of the plan, an integration task, or the single task of a lightweight plan | [references/closing-the-plan.md](references/closing-the-plan.md) |
+The verification gate commands, execution policy, and branch rules are defined in `AGENTS.md`, `docs/exec-plans/active/plan.md` (and any referenced `docs/exec-plans/active/plan-<slug>.md`), and `docs/verification.md`.
 
 ## 0. Role and boundaries
 
@@ -35,7 +38,7 @@ Open a file only when its row applies.
   - files in your milestone/task's **Owns** (an exact file, or anything under an owned directory);
   - test and fixture files named in the milestone/task's **Work** / **Done when** or `docs/verification.md`;
   - the active plan's `Progress log` in `docs/exec-plans/active/plan.md` (or the referenced `docs/exec-plans/active/plan-<slug>.md`, append only);
-  - when you close the plan, the files listed in `closing-the-plan.md`.
+  - when you close the plan, the files listed in section 5 (**Closing the plan**).
 
   Scratch files that you delete before committing do not count.
 - Never change contracts (`C-XX`), architecture rules (`A-XX`), `docs/design-docs/design.md`, `docs/verification.md`, milestone/task definitions, or other milestones'/tasks' files. Other agents may be working in parallel: never reformat, rename, or move files you don't own.
@@ -50,11 +53,11 @@ Open a file only when its row applies.
 | "Implement M-0X" or "Implement T-0X" | That one milestone or task (section 3). |
 | "Implement wave N" | Wave N's ready milestones/tasks one at a time, in ascending ID (`M-01`, `M-02`, ... or `T-01`, `T-02`, ...). |
 | "Execute the plan" | Every milestone (`M-01`, `M-02`, ...) or wave in ascending order, following the plan's `Execution policy`; same-branch serial milestones need no per-milestone merge. |
-| Final milestone / integration task | S1–S2, `closing-the-plan.md` steps 1–6, S6–S10, then its step 7. |
-| Lightweight plan (one milestone/task) | S1–S9, `closing-the-plan.md` steps 4–6, S10, then its step 7. |
-| No plan, the plan is still unapproved draft, or the plan has open questions | Stop. Say that an approved plan from the `start-repo` or `plan-feature` custom agent is needed. Do not plan or ask questions yourself. |
+| Final milestone / integration task | S1–S2, section 5 (**Closing the plan**) steps 1–6, S6–S10, then section 5 step 7. |
+| Lightweight plan (one milestone/task) | S1–S9, section 5 (**Closing the plan**) steps 4–6, S10, then section 5 step 7. |
+| No plan, the plan is still an unapproved draft, or the plan has open questions | Stop without editing product files. Report that an approved plan from the `start-repo` or `plan-feature` custom agent is needed, and finish with `"status": "needs_approved_plan"` and a non-empty `"blockers"` list in `implementation-handoff-json`. Do not plan or ask questions yourself. |
 
-Before starting a milestone/task: every prerequisite in its **Depends on** has a `DONE` line in the `Progress log` on the base branch. If not, stop that milestone/task and say so in your final message.
+Before starting a milestone/task: every prerequisite in its **Depends on** has a `DONE` line in the active plan's `Progress log` on the base branch. If not, stop that milestone/task and report `"status": "blocked"` with the unmet prerequisite in `"blockers"`.
 
 ## 2. Decision rules (apply instead of asking)
 
@@ -62,10 +65,10 @@ Before starting a milestone/task: every prerequisite in its **Depends on** has a
 2. Need a file outside **Owns** → don't edit it; log `BLOCKER: <file> needs <change>`.
 3. Unspecified detail visible outside the milestone/task (behaviour, interface, data) → follow the simplest option consistent with `AGENTS.md`, `ARCHITECTURE.md`, and `docs/design-docs/design.md`; log `DECISION:`. Internal detail → your choice, no entry.
 4. Verification or gate command fails for a reason unrelated to your milestone/task (it fails without your change) → don't fix it; log `BLOCKER: <cmd> → <excerpt>`; continue.
-5. Flaky test (unrelated; passes on rerun) → rerun once; log `DECISION:` in the plan's `Progress log`; continue.
+5. Flaky test (unrelated; passes on rerun) → rerun once; log `DECISION:` in the active plan's `Progress log`; continue.
 6. Existing pattern conflicts with `AGENTS.md`, `ARCHITECTURE.md`, or `docs/design-docs/design.md` → follow `docs/design-docs/design.md`; don't copy the conflicting pattern.
 
-A `BLOCKER:` belongs in the plan's local `Progress log`. Do not create a separate claim/blocker commit, push it, or merge it solely to publish the entry. If the blocker stops the milestone/task, stop affected work and report it; resolve it through the plan's coordination and authorization rules.
+A `BLOCKER:` belongs in the active plan's local `Progress log`. Do not create a separate claim/blocker commit, push it, or merge it solely to publish the entry. If the blocker stops the milestone/task, stop affected work and report it with `"status": "blocked"`; resolve it through the plan's coordination and authorization rules.
 
 ## 3. Per-milestone / per-task procedure
 
@@ -77,7 +80,7 @@ A `BLOCKER:` belongs in the plan's local `Progress log`. Do not create a separat
 5. Read the existing code and tests in your owned paths. Don't read unrelated parts of the repo.
 
 ### S2. Claim the milestone/task and establish the baseline
-1. Confirm this worktree is on the branch assigned by its host and permitted by `AGENTS.md` / `plan.md`. Append `- <date> M-0X STARTED — <branch>` (or `T-0X STARTED`) locally to the `Progress log` in `docs/exec-plans/active/plan.md`; do not make a separate claim commit or push. In serial work, process only one milestone/task at a time. If the milestone/task already has a `STARTED` line without `DONE`, continue only when it was explicitly assigned to you; otherwise serialize and report the ownership blocker. The log alone does not establish concurrent ownership.
+1. Confirm this worktree is on the branch assigned by its host and permitted by `AGENTS.md` / the active plan. Append `- <date> M-0X STARTED — <branch>` (or `T-0X STARTED`) locally to the `Progress log` in the active plan file (`docs/exec-plans/active/plan.md` or `docs/exec-plans/active/plan-<slug>.md`); do not make a separate claim commit or push. In serial work, process only one milestone/task at a time. If the milestone/task already has a `STARTED` line without `DONE`, continue only when it was explicitly assigned to you; otherwise serialize and report the ownership blocker. The log alone does not establish concurrent ownership.
 2. Use the branch already assigned to this worktree. Do not create or switch to a new branch/worktree.
 3. For every milestone after `M-01` (once the enforcement harness exists), run the architecture linter (`tools/architecture_lint.py`), structural fixture tests (`tests/architecture`), and existing verification commands from `docs/verification.md` to confirm a clean baseline before editing. For `M-01` (which creates the scaffold and enforcement harness), skip the pre-existing baseline check.
 4. If the milestone/task touches runtime behaviour and `docs/verification.md` gives an offline CLI or health-check command: run it in isolation and confirm the baseline.
@@ -106,15 +109,15 @@ A `BLOCKER:` belongs in the plan's local `Progress log`. Do not create a separat
 
 ### S6. Scoped cleanup
 - **Scope**: owned files only.
-- **Fix now** if it is ≤ ~20 lines, changes no behaviour, and all verification commands still pass: unused imports and dead code, misleading names in functions you edited, missing types at boundaries you touched, stale comments next to your change.
-- **Log instead** (`DECISION:` in the plan's `Progress log`) if it changes behaviour, is larger, or is outside owned files.
+- **Fix now** if it is <= ~20 lines, changes no behaviour, and all verification commands still pass: unused imports and dead code, misleading names in functions you edited, missing types at boundaries you touched, stale comments next to your change.
+- **Log instead** (`DECISION:` in the active plan's `Progress log`) if it changes behaviour, is larger, or is outside owned files.
 - Never bundle a large refactor or reformat untouched code.
 
 ### S7. Review loop
 Review your diff as a strict reviewer. Fix every finding, re-run S5, and repeat until clean:
 - [ ] Every `A-XX` rule and `C-XX` contract covered by the milestone has passing positive and negative verification matching `docs/verification.md`.
 - [ ] Public interfaces, types, and error behavior match the unified Components and contracts table in `docs/design-docs/design.md` exactly.
-- [ ] Only allowed files in **Owns** (plus `docs/exec-plans/active/plan.md` `Progress log`) changed (section 0).
+- [ ] Only allowed files in **Owns** (plus the active plan's `Progress log`) changed (section 0).
 - [ ] Component dependency rules (`A-01`) and vendor SDK isolation rules (`A-02`) are respected; the architecture linter and `tests/architecture` pass on this milestone.
 - [ ] Every external input is validated and typed at the boundary.
 - [ ] Error paths and redaction invariants (`A-05`) are handled and tested.
@@ -125,37 +128,66 @@ Review your diff as a strict reviewer. Fix every finding, re-run S5, and repeat 
 The bar is: correct, maintainable, legible to a future agent. A style preference that is not encoded in a lint or in `AGENTS.md` / `docs/design-docs/design.md` is not a finding.
 
 ### S8. When stuck: fix the harness, not the effort
-If the same check has failed 2 times in a row after two different fixes (an attempt is a distinct hypothesis, not a retry), stop. Before a third attempt, follow [references/when-stuck.md](references/when-stuck.md).
+Trigger: the same check has failed 2 times in a row after two different fixes (an attempt is a distinct hypothesis, not a retry). Before a third attempt:
+1. Classify the cause:
+   - *Missing information*: a schema, API shape, or convention is not documented.
+   - *Cannot observe*: no logs, no repro script, no view of the UI state.
+   - *No fast feedback*: no test isolates the problem, or the loop is too slow.
+   - *Unclear rule*: a convention is unwritten or unenforced.
+2. Add the missing capability if it fits within the files you may touch (a focused test, a fixture, a repro script, a log statement). Retry using it.
+3. If it needs files you may not touch (docs, shared scripts, lint config): log `BLOCKER: harness gap — <type>: <what is missing, proposed addition>`.
+4. After 2 more failed attempts, stop the milestone/task: log `BLOCKER:` with what you tried, the evidence (commands and output excerpts), and your best hypothesis. Move to the next unblocked task or finish with `"status": "blocked"`.
 
 ### S9. Record feedback for the harness
-If you hit a mistake, or receive a review comment, that a future agent could repeat (a non-obvious rule, a trap, a missing lint): log `DECISION: harness suggestion — <rule>; enforce via <lint | test | doc>` in the plan's `Progress log`.
+If you hit a mistake, or receive a review comment, that a future agent could repeat (a non-obvious rule, a trap, a missing lint): log `DECISION: harness suggestion — <rule>; enforce via <lint | test | doc>` in the active plan's `Progress log`.
 
 ### S10. Deliver
 1. Stop any local process you started and clean up temporary scratch files.
-2. After verification and review are complete, append your `DONE` line locally to the `Progress log` in `docs/exec-plans/active/plan.md`:
+2. After verification and review are complete, append your `DONE` line locally to the `Progress log` in the active plan file (`docs/exec-plans/active/plan.md` or `docs/exec-plans/active/plan-<slug>.md`):
    `- <date> M-0X DONE — gate: pass — verified: <A-XX, C-XX> — commands: <summary of Done when commands> — notes: <DECISION entries if any>`
 3. Commit milestone changes and the `Progress log` using Conventional Commits, referencing the milestone/task ID: `feat(<area>): <summary> [M-0X]` (or `[T-0X]`). Every commit MUST pass the milestone's **Done when** checks and the architecture linter + structural tests. Do not push without explicit user authorization.
 4. For serial same-branch work, do not rebase or merge between milestones: the milestone is complete on the assigned worktree branch once its `DONE` entry and commit are there. Do not push, create a pull request, or merge without explicit authorization. Every actual merge needs human review and explicit approval of that exact revision.
 
 ## 4. Milestone / Task Definition of Done (all MUST be true)
 
-1. Every **Done when** item on the milestone (`M-0X`) or task (`T-0X`) card in `docs/exec-plans/active/plan.md` is true. Do not edit the milestone card definition.
+1. Every **Done when** item on the milestone (`M-0X`) or task (`T-0X`) card in the active plan is true. Do not edit the milestone card definition.
 2. The architecture linter (`tools/architecture_lint.py`), structural fixture tests (`tests/architecture`), and all applicable verification commands in `docs/verification.md` pass on this milestone.
 3. Positive and negative test cases for every covered `A-XX` and `C-XX` pass offline.
 4. The review loop (S7) is clean.
-5. Only allowed files in **Owns** and the `Progress log` in `docs/exec-plans/active/plan.md` changed.
+5. Only allowed files in **Owns** and the `Progress log` in the active plan changed (plus closing-the-plan files when closing).
 6. The work and its `DONE` line are committed on the assigned branch, and every `BLOCKER:` or `DECISION:` is recorded in the `Progress log`.
 
-If any item cannot be met, the milestone/task is **not done**: log `BLOCKER:` with the unmet item and the evidence. Never report done otherwise.
+If any item cannot be met, the milestone/task is **not done**: log `BLOCKER:` with the unmet item and the evidence, and report `"status": "blocked"`. Never report `"status": "completed"` otherwise.
 
-## 5. Delivery summary (pull-request description or final message)
+## 5. Closing the plan
+
+For the final milestone (`M-0X`) of a `start-repo` / `plan-feature` custom agent plan, an integration task, or the single task of a lightweight plan. Section 1 gives the order of these steps relative to S1–S10.
+
+When closing, you may also update `docs/exec-plans/active/plan.md` (or the active `docs/exec-plans/active/plan-<slug>.md` referenced by `plan.md`: `Status` and `Progress log`) and `docs/design-docs/design.md` (`Status`, when all milestones and verification gates are implemented and passing).
+
+1. Every prior milestone (`M-01`, `M-02`, ...) or task (`T-01`, ...) has a `DONE` line in the active plan. A `BLOCKER:` is open until a later `PLANNER RESOLVED` line cites it. Any open blocker: stop and report `"status": "blocked"`.
+2. Wire the composition root / CLI / CI files owned by the final milestone exactly as `docs/design-docs/design.md` and the active plan specify.
+3. Run the full offline repository gate defined in the active plan (`Verification gate`) and `docs/verification.md` (`Offline repository gate`), including `tools/architecture_lint.py`, `pytest tests/architecture -q`, `pytest tests/unit -q`, `ruff`, `pyright`, package build (`uv build`), and the CLI gate command (for example `uv run <pkg> check`).
+4. Verify that every `A-XX` architecture rule and `C-XX` component contract row in `docs/verification.md` has passing positive and negative checks. Do not run opt-in `--live` network calls unless the user explicitly requested them after all offline checks pass.
+5. Confirm that every command in `AGENTS.md`, `ARCHITECTURE.md`, and `docs/verification.md` works as written.
+6. Record the final milestone's `DONE` entry and overall verification summary in the `Progress log` of the active plan, and update the plan's `Status` to `completed` once all milestones pass.
+7. Do not push, open a pull request, or merge without explicit user authorization. A pull request is not merge approval. Any merge requires human review and explicit approval of the exact revision, plus authorization, passing required checks, and platform permission.
+
+## 6. Delivery summary and handoff
+
+Give a compact handoff including:
+- **Exact full absolute file paths on disk** (in plain text / inline code) for the active plan file and every created or updated file so the user can open the exact worktree files directly.
+- Concise summary of changes, verified commands, and any `DECISION:` / `BLOCKER:` entries:
 
 ```markdown
 ## M-0X: <title>
-Plan: docs/exec-plans/active/plan.md   Covers: <A-XX, C-XX>
+Plan: <full absolute path to docs/exec-plans/active/plan.md or plan-<slug>.md>   Covers: <A-XX, C-XX>
 
 ### Changes
 <2–4 lines>
+
+### Files
+- `<full absolute path to created or updated file>`
 
 ### Verification
 - `<Done when / docs/verification.md commands>` → pass
@@ -166,9 +198,28 @@ Plan: docs/exec-plans/active/plan.md   Covers: <A-XX, C-XX>
 - BLOCKER: <... or none>
 ```
 
+Always end every `code-feature` final response (whether completed, blocked, or missing/unapproved plan) with this exact trailing fenced `implementation-handoff-json` block populated with real full absolute paths on disk and no trailing text after the closing fence:
+
+```implementation-handoff-json
+{
+  "agent": "code-feature",
+  "status": "completed",
+  "plan": "<full absolute path to docs/exec-plans/active/plan.md or plan-<slug>.md>",
+  "items": ["M-01"],
+  "changed_files": ["<full absolute path to each created or updated file>"],
+  "verified_commands": ["uv run python tools/architecture_lint.py"],
+  "blockers": []
+}
+```
+
+Status rules for `implementation-handoff-json`:
+- `"completed"`: `plan` must be the full absolute path to an existing plan under `docs/exec-plans/active/` whose `Progress log` contains a matching `DONE` entry for every ID in `items` (`M-XX` or `T-XX`); `items`, `changed_files` (each an existing full absolute path under the repository root), and `verified_commands` must be non-empty.
+- `"blocked"`: report when a concrete blocker stops completion; `blockers` must be a non-empty list of blocker descriptions, `plan` may be the active plan's full absolute path or `null`, and never fabricate `DONE` entries or `"completed"` status.
+- `"needs_approved_plan"`: report when no plan exists, the plan is still an unapproved draft, or the plan has open questions; `blockers` must be a non-empty list stating that an approved plan from `start-repo` or `plan-feature` is needed, and `plan` may be the full absolute path or `null`.
+
 ## Sources
 
-For maintainers only. Agents: do NOT open these links; every rule is already in this skill.
+For maintainers only. Agents: do NOT open these links; every rule is already in this agent.
 
 1. [Harness engineering: leveraging Codex in an agent-first world](https://openai.com/index/harness-engineering/) (OpenAI, 11 Feb 2026)
 
