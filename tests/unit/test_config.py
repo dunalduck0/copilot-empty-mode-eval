@@ -18,6 +18,7 @@ from empty_mode_eval.config import (
     RuntimeConfig,
     load_config,
 )
+from empty_mode_eval.contracts import CONTEXT_TIER_VALUES, REASONING_EFFORT_VALUES
 
 SYNTHETIC_URL_MARKER = "https://secret-endpoint-marker.openai.azure.com/openai/v1/"
 SYNTHETIC_DEPLOYMENT_MARKER = "secret-deployment-marker-gpt-5.6"
@@ -258,3 +259,37 @@ def test_runtime_config_direct_construction_enforces_parity_and_redaction() -> N
             timeout_seconds=True,  # type: ignore[arg-type]
         )
     assert ENV_TIMEOUT_SECONDS in str(bool_timeout_exc.value)
+
+
+@pytest.mark.parametrize("reasoning_effort", REASONING_EFFORT_VALUES)
+@pytest.mark.parametrize("context_tier", CONTEXT_TIER_VALUES)
+def test_load_config_validates_all_three_way_parity_combinations(
+    reasoning_effort: str,
+    context_tier: str,
+) -> None:
+    """All valid reasoning effort and context tier combinations satisfy 3-way parity (`A-03`)."""
+    env = _valid_env(
+        **{
+            ENV_REASONING_EFFORT: reasoning_effort,
+            ENV_CONTEXT_TIER: context_tier,
+        }
+    )
+    config = load_config(env)
+
+    assert config.azure_deployment == config.copilot_model == "gpt-5.6-luna"
+    assert config.reasoning_effort == reasoning_effort
+    assert config.context_tier == context_tier
+
+
+def test_load_config_trims_whitespace_before_enforcing_three_way_model_parity() -> None:
+    """Whitespace is trimmed before verifying `azure_deployment == copilot_model` (`A-03`)."""
+    env = _valid_env(
+        **{
+            ENV_AZURE_DEPLOYMENT: "  gpt-5.6-luna  ",
+            ENV_COPILOT_MODEL: "gpt-5.6-luna\t",
+        }
+    )
+    config = load_config(env)
+
+    assert config.azure_deployment == "gpt-5.6-luna"
+    assert config.copilot_model == "gpt-5.6-luna"

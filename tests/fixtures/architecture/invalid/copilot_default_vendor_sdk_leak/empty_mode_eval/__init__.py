@@ -1,0 +1,1 @@
+"""Invalid fixture package root."""

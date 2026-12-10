@@ -233,6 +233,7 @@ class DirectResponsesProvider:
                 finish_reason=finish_reason,
                 usage=usage,
                 elapsed_ms=elapsed_ms,
+                tool_calls=(),
             )
         except _BoundaryParseError as exc:
             parse_error_message = str(exc)

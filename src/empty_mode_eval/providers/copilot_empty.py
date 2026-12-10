@@ -15,6 +15,7 @@ from copilot.session_events import (
     AssistantUsageData,
     SessionErrorData,
     SessionEventType,
+    ToolExecutionStartData,
 )
 
 from empty_mode_eval.config import RuntimeConfig
@@ -70,6 +71,31 @@ def _unwrap_event_data(event: object) -> object:
     if _is_record(event) and _has_field(event, "data"):
         return _read_field(event, "data")
     return event
+
+
+def _is_tool_execution_start_event(event: object, data: object) -> bool:
+    if isinstance(data, ToolExecutionStartData):
+        return True
+    if not _is_record(event):
+        return False
+    event_type = _read_field(event, "type")
+    return event_type in (SessionEventType.TOOL_EXECUTION_START, "tool.execution_start")
+
+
+def _extract_tool_calls(tool_start_payloads: Sequence[object]) -> tuple[str, ...]:
+    observed: list[str] = []
+    for payload in tool_start_payloads:
+        if not _is_record(payload):
+            raise _BoundaryParseError(
+                "Copilot SDK empty-mode session returned a malformed tool-call event."
+            )
+        tool_name = _read_field(payload, "tool_name")
+        if not isinstance(tool_name, str) or not tool_name.strip():
+            raise _BoundaryParseError(
+                "Copilot SDK empty-mode session returned a blank or non-string tool name."
+            )
+        observed.append(tool_name.strip())
+    return tuple(observed)
 
 
 def _looks_like_usage_payload(data: object) -> bool:
@@ -217,9 +243,10 @@ class CopilotEmptyProvider:
     async def _run_turn(
         self,
         request: ExecutionRequest,
-    ) -> tuple[object, list[object], list[object], bool]:
+    ) -> tuple[object, list[object], list[object], list[object], bool]:
         usage_payloads: list[object] = []
         message_payloads: list[object] = []
+        tool_start_payloads: list[object] = []
         session_error_seen = False
 
         def on_event(event: Any) -> None:
@@ -230,6 +257,9 @@ class CopilotEmptyProvider:
                 and _read_field(event, "type") in (SessionEventType.SESSION_ERROR, "session.error")
             ):
                 session_error_seen = True
+                return
+            if _is_tool_execution_start_event(event, data):
+                tool_start_payloads.append(data)
                 return
             if _looks_like_usage_payload(data):
                 usage_payloads.append(data)
@@ -278,12 +308,18 @@ class CopilotEmptyProvider:
                     if callable(disconnect_fn):
                         await _maybe_await(disconnect_fn())
 
-        return reply_event, usage_payloads, message_payloads, session_error_seen
+        return (
+            reply_event,
+            usage_payloads,
+            message_payloads,
+            tool_start_payloads,
+            session_error_seen,
+        )
 
     def execute(self, request: ExecutionRequest) -> ExecutionResult:
         """Execute a single round on Copilot's built-in endpoint in `mode='empty'` (`C-04`)."""
         start_time = time.perf_counter()
-        turn_output: tuple[object, list[object], list[object], bool] | None = None
+        turn_output: tuple[object, list[object], list[object], list[object], bool] | None = None
         failure_message: str | None = None
 
         try:
@@ -300,7 +336,13 @@ class CopilotEmptyProvider:
             )
 
         elapsed_ms = max(0.0, (time.perf_counter() - start_time) * 1000.0)
-        reply_event, usage_payloads, message_payloads, session_error_seen = turn_output
+        (
+            reply_event,
+            usage_payloads,
+            message_payloads,
+            tool_start_payloads,
+            session_error_seen,
+        ) = turn_output
         if session_error_seen:
             raise ProviderError(
                 "Copilot SDK empty-mode session reported a session error during execution."
@@ -311,6 +353,7 @@ class CopilotEmptyProvider:
 
         try:
             response_text = _extract_response_text(reply_event, message_payloads)
+            tool_calls = _extract_tool_calls(tool_start_payloads)
             usage, finish_reason = _extract_usage_and_finish_reason(
                 reply_event,
                 usage_payloads,
@@ -323,6 +366,7 @@ class CopilotEmptyProvider:
                 finish_reason=finish_reason,
                 usage=usage,
                 elapsed_ms=elapsed_ms,
+                tool_calls=tool_calls,
             )
         except _BoundaryParseError as exc:
             parse_error_message = str(exc)

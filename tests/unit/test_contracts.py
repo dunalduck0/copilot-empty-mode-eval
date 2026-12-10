@@ -134,7 +134,7 @@ def test_token_usage_rejects_negative_boolean_or_non_int_values(
 
 
 def test_execution_result_constructs_and_freezes_fields() -> None:
-    """Valid `ExecutionResult` instances construct immutably (`C-01`)."""
+    """Valid `ExecutionResult` instances construct immutably with default `tool_calls` (`C-01`)."""
     usage = TokenUsage(input_tokens=12, output_tokens=8, cached_tokens=4, reasoning_tokens=2)
     result = ExecutionResult(
         provider_name="direct_responses",
@@ -150,9 +150,80 @@ def test_execution_result_constructs_and_freezes_fields() -> None:
     assert result.finish_reason == "completed"
     assert result.usage == usage
     assert result.elapsed_ms == 123.45
+    assert result.tool_calls == ()
 
     with pytest.raises(FrozenInstanceError):
         result.response_text = "changed"  # type: ignore[misc]
+
+
+def test_execution_result_accepts_and_freezes_observed_tool_calls() -> None:
+    """`ExecutionResult.tool_calls` preserves ordered non-blank tool names immutably (`A-04`)."""
+    result = ExecutionResult(
+        provider_name="copilot_default",
+        model="gpt-5.6-luna",
+        response_text="inspected workspace",
+        finish_reason="completed",
+        usage=TokenUsage(input_tokens=20, output_tokens=10),
+        elapsed_ms=42.0,
+        tool_calls=("list_dir", "read_file", "list_dir"),
+    )
+    assert result.tool_calls == ("list_dir", "read_file", "list_dir")
+
+    with pytest.raises(FrozenInstanceError):
+        result.tool_calls = ()  # type: ignore[misc]
+
+
+@pytest.mark.parametrize(
+    "bad_tool_calls",
+    [
+        ["list_dir"],
+        {"list_dir"},
+        "list_dir",
+        None,
+        123,
+    ],
+)
+def test_execution_result_rejects_non_tuple_tool_calls(bad_tool_calls: object) -> None:
+    """Non-tuple `tool_calls` values raise `ValueError` (`C-01`, `A-04`)."""
+    with pytest.raises(ValueError, match="tool_calls"):
+        ExecutionResult(
+            provider_name="copilot_default",
+            model="gpt-5.6-luna",
+            response_text="ok",
+            finish_reason=None,
+            usage=TokenUsage(),
+            elapsed_ms=1.0,
+            tool_calls=bad_tool_calls,  # type: ignore[arg-type]
+        )
+
+
+@pytest.mark.parametrize(
+    "bad_tool_calls",
+    [
+        ("",),
+        ("   ",),
+        ("\n\t",),
+        ("read_file", "   "),
+        (123,),
+        (None,),
+        (True,),
+        ("read_file", 42),
+    ],
+)
+def test_execution_result_rejects_blank_or_non_string_tool_calls(
+    bad_tool_calls: tuple[object, ...],
+) -> None:
+    """Blank or non-string entries inside `tool_calls` raise `ValueError` (`C-01`, `A-04`)."""
+    with pytest.raises(ValueError, match="tool_calls"):
+        ExecutionResult(
+            provider_name="copilot_default",
+            model="gpt-5.6-luna",
+            response_text="ok",
+            finish_reason=None,
+            usage=TokenUsage(),
+            elapsed_ms=1.0,
+            tool_calls=bad_tool_calls,  # type: ignore[arg-type]
+        )
 
 
 @pytest.mark.parametrize("bad_provider", ["", "   "])

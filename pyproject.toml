@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "empty-mode-eval"
 version = "0.1.0"
-description = "Compare 1-round Direct Azure OpenAI Responses API calls against Microsoft Copilot SDK mode='empty' on Copilot's built-in endpoint."
+description = "Compare 1-round Direct Azure OpenAI Responses API calls against Microsoft Copilot SDK mode='empty' and default agentic mode on Copilot's built-in endpoint."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
