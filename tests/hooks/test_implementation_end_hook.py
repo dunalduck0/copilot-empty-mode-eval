@@ -9,8 +9,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 try:
     import yaml  # type: ignore[import-untyped]
@@ -47,7 +48,7 @@ def _parse_agent_markdown(path: Path) -> tuple[dict[str, Any], str]:
     if yaml is not None:
         parsed = yaml.safe_load(fm_text)
         assert isinstance(parsed, dict)
-        return parsed, body
+        return cast(dict[str, Any], parsed), body
     data: dict[str, Any] = {}
     lines = fm_text.splitlines()
     i = 0
@@ -63,9 +64,7 @@ def _parse_agent_markdown(path: Path) -> tuple[dict[str, Any], str]:
             inline = line.split(":", 1)[1].strip()
             if inline.startswith("[") and inline.endswith("]"):
                 data["tools"] = [
-                    x.strip().strip("\"'")
-                    for x in inline[1:-1].split(",")
-                    if x.strip()
+                    x.strip().strip("\"'") for x in inline[1:-1].split(",") if x.strip()
                 ]
             else:
                 tools_list: list[str] = []
@@ -85,8 +84,9 @@ def _parse_agent_markdown(path: Path) -> tuple[dict[str, Any], str]:
                 if not sub.strip():
                     continue
                 if re.match(r"^  [A-Za-z0-9_-]+:\s*$", sub):
-                    current_event = sub.strip()[:-1]
-                    hooks[current_event] = []
+                    event_name = sub.strip()[:-1]
+                    current_event = event_name
+                    hooks[event_name] = []
                     current_entry = None
                 elif current_event is not None and sub.lstrip().startswith("- "):
                     current_entry = {}
@@ -96,9 +96,7 @@ def _parse_agent_markdown(path: Path) -> tuple[dict[str, Any], str]:
                 elif current_entry is not None and ":" in sub:
                     k, v = sub.strip().split(":", 1)
                     val_str = v.strip().strip("\"'")
-                    current_entry[k.strip()] = (
-                        int(val_str) if val_str.isdigit() else val_str
-                    )
+                    current_entry[k.strip()] = int(val_str) if val_str.isdigit() else val_str
             data["hooks"] = hooks
         i += 1
     return data, body
@@ -150,10 +148,8 @@ def _write_repo_file(root: Path, rel_path: str, content: str = "# ok\n") -> Path
     return target
 
 
-def _write_transcript(path: Path, events: list[dict[str, Any] | str]) -> Path:
-    lines = [
-        item if isinstance(item, str) else json.dumps(item) for item in events
-    ]
+def _write_transcript(path: Path, events: Sequence[dict[str, Any] | str]) -> Path:
+    lines = [item if isinstance(item, str) else json.dumps(item) for item in events]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
@@ -227,9 +223,7 @@ def _agent_turn_events(
     phase: str | None = "final_answer",
     ran_tools: bool = True,
 ) -> list[dict[str, Any]]:
-    events: list[dict[str, Any]] = [
-        {"type": "user.message", "data": {"content": prompt}}
-    ]
+    events: list[dict[str, Any]] = [{"type": "user.message", "data": {"content": prompt}}]
     if ran_tools:
         events.append(
             {
@@ -274,18 +268,22 @@ class ImplementationEndHookTests(unittest.TestCase):
         self.assertTrue(fm["description"].strip())
         self.assertEqual(fm.get("target"), "github-copilot")
 
-        tools = fm.get("tools")
-        self.assertIsInstance(tools, list)
+        tools_raw = fm.get("tools")
+        self.assertIsInstance(tools_raw, list)
+        tools = cast(list[Any], tools_raw)
         lowered_tools = {str(t).strip().lower() for t in tools}
         self.assertEqual(lowered_tools, {"read", "edit", "search", "execute"})
 
-        hooks = fm.get("hooks")
-        self.assertIsInstance(hooks, dict)
+        hooks_raw = fm.get("hooks")
+        self.assertIsInstance(hooks_raw, dict)
+        hooks = cast(dict[str, Any], hooks_raw)
         self.assertNotIn("agentStop", hooks)
-        stop_entries = hooks.get("Stop")
-        self.assertIsInstance(stop_entries, list)
+        stop_entries_raw = hooks.get("Stop")
+        self.assertIsInstance(stop_entries_raw, list)
+        stop_entries = cast(list[dict[str, Any]], stop_entries_raw)
         self.assertGreaterEqual(len(stop_entries), 1)
         entry = stop_entries[0]
+        self.assertIsInstance(entry, dict)
         self.assertEqual(entry.get("type"), "command")
         expected_arg = "validate_implementation_handoff.py --agent code-feature"
         self.assertIn(expected_arg, str(entry.get("command", "")))
@@ -347,56 +345,58 @@ class ImplementationEndHookTests(unittest.TestCase):
             ("docs/exec-plans/active/plan.md", ["M-01"], False, "final_answer", "native"),
         )
         for plan_rel, items, forward_slashes, phase, mode in cases:
-            with self.subTest(plan_rel=plan_rel, items=items, mode=mode):
-                with tempfile.TemporaryDirectory() as tmp:
-                    root = Path(tmp)
-                    done_lines = [f"- 2026-12-09 `{item}` DONE — gate: pass" for item in items]
-                    _write_plan(root, rel_path=plan_rel, progress_lines=done_lines)
-                    lint_file = _write_repo_file(root, "tools/architecture_lint.py")
-                    cf = [str(lint_file.resolve()), str((root / plan_rel).resolve())]
-                    if forward_slashes:
-                        cf = [p.replace("\\", "/") for p in cf]
-                    payload = _build_handoff_payload(
-                        root,
-                        plan=plan_rel,
-                        items=items,
-                        changed_files=cf,
-                        use_forward_slashes=forward_slashes,
-                    )
-                    handoff = _build_complete_handoff(root, payload_override=payload)
+            with (
+                self.subTest(plan_rel=plan_rel, items=items, mode=mode),
+                tempfile.TemporaryDirectory() as tmp,
+            ):
+                root = Path(tmp)
+                done_lines = [f"- 2026-12-09 `{item}` DONE — gate: pass" for item in items]
+                _write_plan(root, rel_path=plan_rel, progress_lines=done_lines)
+                lint_file = _write_repo_file(root, "tools/architecture_lint.py")
+                cf = [str(lint_file.resolve()), str((root / plan_rel).resolve())]
+                if forward_slashes:
+                    cf = [p.replace("\\", "/") for p in cf]
+                payload = _build_handoff_payload(
+                    root,
+                    plan=plan_rel,
+                    items=items,
+                    changed_files=cf,
+                    use_forward_slashes=forward_slashes,
+                )
+                handoff = _build_complete_handoff(root, payload_override=payload)
 
-                    if mode == "stop":
-                        transcript = _write_transcript(
-                            root / "events.jsonl", _agent_turn_events(handoff, phase=phase)
-                        )
-                        res = validator.evaluate_hook(
-                            {"cwd": str(root), "transcriptPath": str(transcript)},
-                            agent="code-feature",
-                        )
-                    elif mode == "cc":
-                        res = validator.evaluate_hook(
-                            {
-                                "cwd": str(root),
-                                "agent_name": "code-feature",
-                                "last_assistant_message": handoff,
-                                "stop_hook_active": False,
-                            }
-                        )
-                    else:
-                        parent_t = _write_transcript(
-                            root / "parent.jsonl", _agent_turn_events("Parent message")
-                        )
-                        res = validator.evaluate_hook(
-                            {
-                                "cwd": str(root),
-                                "transcriptPath": str(parent_t),
-                                "agentName": "code-feature",
-                                "response": handoff,
-                                "stop_hook_active": False,
-                            },
-                            agent="code-feature",
-                        )
-                    self.assertEqual(res, {})
+                if mode == "stop":
+                    transcript = _write_transcript(
+                        root / "events.jsonl", _agent_turn_events(handoff, phase=phase)
+                    )
+                    res = validator.evaluate_hook(
+                        {"cwd": str(root), "transcriptPath": str(transcript)},
+                        agent="code-feature",
+                    )
+                elif mode == "cc":
+                    res = validator.evaluate_hook(
+                        {
+                            "cwd": str(root),
+                            "agent_name": "code-feature",
+                            "last_assistant_message": handoff,
+                            "stop_hook_active": False,
+                        }
+                    )
+                else:
+                    parent_t = _write_transcript(
+                        root / "parent.jsonl", _agent_turn_events("Parent message")
+                    )
+                    res = validator.evaluate_hook(
+                        {
+                            "cwd": str(root),
+                            "transcriptPath": str(parent_t),
+                            "agentName": "code-feature",
+                            "response": handoff,
+                            "stop_hook_active": False,
+                        },
+                        agent="code-feature",
+                    )
+                self.assertEqual(res, {})
 
     def test_empty_direct_subagent_response_blocks_without_parent_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -404,9 +404,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             _write_plan(root)
             _write_repo_file(root, "tools/architecture_lint.py")
             valid_handoff = _build_complete_handoff(root)
-            parent_t = _write_transcript(
-                root / "parent.jsonl", _agent_turn_events(valid_handoff)
-            )
+            parent_t = _write_transcript(root / "parent.jsonl", _agent_turn_events(valid_handoff))
             res = validator.evaluate_hook(
                 {
                     "cwd": str(root),
@@ -474,7 +472,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             self.assertEqual(r_no_heading.get("decision"), "block")
             self.assertIn("## Progress log", r_no_heading["reason"])
 
-            # 2. STARTED / NOT DONE / BLOCKED / different ID / DONE outside Progress log must NOT satisfy DONE.
+            # 2. STARTED / NOT DONE / BLOCKED / wrong ID / DONE outside Progress log.
             _write_plan(
                 root,
                 progress_lines=[
@@ -555,7 +553,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             self.assertIn("verified_commands", reason)
             self.assertIn("blockers", reason)
 
-            # Plan path outside docs/exec-plans/active/ must be rejected even if absolute and existing.
+            # Plan path outside docs/exec-plans/active/ must be rejected even if absolute.
             other_md = _write_repo_file(root, "AGENTS.md", "# Map\n")
             bad_plan = _build_handoff_payload(
                 root,
@@ -613,7 +611,8 @@ class ImplementationEndHookTests(unittest.TestCase):
                 changed_files=[],
                 verified_commands=[],
                 blockers=[
-                    "No approved plan found; run start-repo or plan-feature and get user approval first."
+                    "No approved plan found; run start-repo or plan-feature "
+                    "and get user approval first."
                 ],
             )
             self.assertEqual(
@@ -631,9 +630,7 @@ class ImplementationEndHookTests(unittest.TestCase):
 
             # 3. "needs_approved_plan" pointing to missing active plan path also passes.
             needs_missing_plan = dict(needs_ok)
-            needs_missing_plan["plan"] = str(
-                (root / "docs/exec-plans/active/plan.md").resolve()
-            )
+            needs_missing_plan["plan"] = str((root / "docs/exec-plans/active/plan.md").resolve())
             self.assertEqual(
                 validator.evaluate_hook(
                     {
@@ -710,86 +707,84 @@ class ImplementationEndHookTests(unittest.TestCase):
 
     def test_retry_revalidates_and_caps_at_max_consecutive_blocks(self) -> None:
         for hook_type in ("Stop", "SubagentStop", "agentStop", "subagentStop"):
-            with self.subTest(hook_type=hook_type):
-                with tempfile.TemporaryDirectory() as tmp:
-                    root = Path(tmp)
-                    _write_plan(root)
-                    _write_repo_file(root, "tools/architecture_lint.py")
+            with (
+                self.subTest(hook_type=hook_type),
+                tempfile.TemporaryDirectory() as tmp,
+            ):
+                root = Path(tmp)
+                _write_plan(root)
+                _write_repo_file(root, "tools/architecture_lint.py")
 
-                    attempt1 = _agent_turn_events("Done.")
-                    t1 = _write_transcript(root / "attempt1.jsonl", attempt1)
-                    p1: dict[str, Any] = {
-                        "cwd": str(root),
-                        "transcript_path": str(t1),
-                        "stop_hook_active": False,
-                    }
-                    if hook_type in ("SubagentStop", "subagentStop"):
-                        p1["last_assistant_message"] = "Done."
-                    r1 = validator.evaluate_hook(p1, agent="code-feature")
-                    self.assertEqual(r1.get("decision"), "block")
+                attempt1 = _agent_turn_events("Done.")
+                t1 = _write_transcript(root / "attempt1.jsonl", attempt1)
+                p1: dict[str, Any] = {
+                    "cwd": str(root),
+                    "transcript_path": str(t1),
+                    "stop_hook_active": False,
+                }
+                if hook_type in ("SubagentStop", "subagentStop"):
+                    p1["last_assistant_message"] = "Done."
+                r1 = validator.evaluate_hook(p1, agent="code-feature")
+                self.assertEqual(r1.get("decision"), "block")
 
-                    # Attempt 2 still invalid -> block #2.
-                    attempt2_bad = attempt1 + [
-                        {"type": "hook.end", "data": {"hookType": hook_type, "output": r1}},
-                        {"type": "user.message", "data": {"content": r1["reason"]}},
-                        {
-                            "type": "assistant.message",
-                            "data": {"content": "Still missing JSON.", "phase": "final_answer"},
-                        },
-                    ]
-                    t2_bad = _write_transcript(root / "attempt2_bad.jsonl", attempt2_bad)
-                    p2_bad: dict[str, Any] = {
-                        "cwd": str(root),
-                        "transcript_path": str(t2_bad),
-                        "stop_hook_active": True,
-                    }
-                    if hook_type in ("SubagentStop", "subagentStop"):
-                        p2_bad["last_assistant_message"] = "Still missing JSON."
-                    r2_bad = validator.evaluate_hook(p2_bad, agent="code-feature")
-                    self.assertEqual(r2_bad.get("decision"), "block")
+                # Attempt 2 still invalid -> block #2.
+                attempt2_bad = attempt1 + [
+                    {"type": "hook.end", "data": {"hookType": hook_type, "output": r1}},
+                    {"type": "user.message", "data": {"content": r1["reason"]}},
+                    {
+                        "type": "assistant.message",
+                        "data": {"content": "Still missing JSON.", "phase": "final_answer"},
+                    },
+                ]
+                t2_bad = _write_transcript(root / "attempt2_bad.jsonl", attempt2_bad)
+                p2_bad: dict[str, Any] = {
+                    "cwd": str(root),
+                    "transcript_path": str(t2_bad),
+                    "stop_hook_active": True,
+                }
+                if hook_type in ("SubagentStop", "subagentStop"):
+                    p2_bad["last_assistant_message"] = "Still missing JSON."
+                r2_bad = validator.evaluate_hook(p2_bad, agent="code-feature")
+                self.assertEqual(r2_bad.get("decision"), "block")
 
-                    # Attempt 2 fixed -> passes.
-                    valid_handoff = _build_complete_handoff(root)
-                    attempt2_good = attempt1 + [
-                        {"type": "hook.end", "data": {"hookType": hook_type, "output": r1}},
-                        {"type": "user.message", "data": {"content": r1["reason"]}},
-                        {
-                            "type": "assistant.message",
-                            "data": {"content": valid_handoff, "phase": "final_answer"},
-                        },
-                    ]
-                    t2_good = _write_transcript(root / "attempt2_good.jsonl", attempt2_good)
-                    p2_good: dict[str, Any] = {
-                        "cwd": str(root),
-                        "transcript_path": str(t2_good),
-                        "stop_hook_active": True,
-                    }
-                    if hook_type in ("SubagentStop", "subagentStop"):
-                        p2_good["last_assistant_message"] = valid_handoff
-                    self.assertEqual(
-                        validator.evaluate_hook(p2_good, agent="code-feature"), {}
-                    )
+                # Attempt 2 fixed -> passes.
+                valid_handoff = _build_complete_handoff(root)
+                attempt2_good = attempt1 + [
+                    {"type": "hook.end", "data": {"hookType": hook_type, "output": r1}},
+                    {"type": "user.message", "data": {"content": r1["reason"]}},
+                    {
+                        "type": "assistant.message",
+                        "data": {"content": valid_handoff, "phase": "final_answer"},
+                    },
+                ]
+                t2_good = _write_transcript(root / "attempt2_good.jsonl", attempt2_good)
+                p2_good: dict[str, Any] = {
+                    "cwd": str(root),
+                    "transcript_path": str(t2_good),
+                    "stop_hook_active": True,
+                }
+                if hook_type in ("SubagentStop", "subagentStop"):
+                    p2_good["last_assistant_message"] = valid_handoff
+                self.assertEqual(validator.evaluate_hook(p2_good, agent="code-feature"), {})
 
-                    # Attempt 3 (2 consecutive blocks == MAX_CONSECUTIVE_BLOCKS) -> allows.
-                    attempt3 = attempt2_bad + [
-                        {"type": "hook.end", "data": {"hookType": hook_type, "output": r2_bad}},
-                        {"type": "user.message", "data": {"content": r2_bad["reason"]}},
-                        {
-                            "type": "assistant.message",
-                            "data": {"content": "Still broken.", "phase": "final_answer"},
-                        },
-                    ]
-                    t3 = _write_transcript(root / "attempt3.jsonl", attempt3)
-                    p3: dict[str, Any] = {
-                        "cwd": str(root),
-                        "transcript_path": str(t3),
-                        "stop_hook_active": True,
-                    }
-                    if hook_type in ("SubagentStop", "subagentStop"):
-                        p3["last_assistant_message"] = "Still broken."
-                    self.assertEqual(
-                        validator.evaluate_hook(p3, agent="code-feature"), {}
-                    )
+                # Attempt 3 (2 consecutive blocks == MAX_CONSECUTIVE_BLOCKS) -> allows.
+                attempt3 = attempt2_bad + [
+                    {"type": "hook.end", "data": {"hookType": hook_type, "output": r2_bad}},
+                    {"type": "user.message", "data": {"content": r2_bad["reason"]}},
+                    {
+                        "type": "assistant.message",
+                        "data": {"content": "Still broken.", "phase": "final_answer"},
+                    },
+                ]
+                t3 = _write_transcript(root / "attempt3.jsonl", attempt3)
+                p3: dict[str, Any] = {
+                    "cwd": str(root),
+                    "transcript_path": str(t3),
+                    "stop_hook_active": True,
+                }
+                if hook_type in ("SubagentStop", "subagentStop"):
+                    p3["last_assistant_message"] = "Still broken."
+                self.assertEqual(validator.evaluate_hook(p3, agent="code-feature"), {})
 
         # Without a transcript, stop_hook_active=True allows to prevent infinite loops.
         with tempfile.TemporaryDirectory() as tmp:
