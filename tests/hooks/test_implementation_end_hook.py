@@ -1,4 +1,4 @@
-"""Automated tests for the implement-feature custom agent and Stop/SubagentStop validator."""
+"""Automated tests for the code-feature custom agent and Stop/SubagentStop validator."""
 
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ except ImportError:  # pragma: no cover
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LEGACY_IMPLEMENT_PLAN_DIR = REPO_ROOT / ".github" / "skills" / "implement-plan"
-AGENT_PATH = REPO_ROOT / ".github" / "agents" / "implement-feature.agent.md"
+LEGACY_IMPLEMENT_FEATURE_AGENT = REPO_ROOT / ".github" / "agents" / "implement-feature.agent.md"
+AGENT_PATH = REPO_ROOT / ".github" / "agents" / "code-feature.agent.md"
 VALIDATOR_SCRIPT_PATH = (
     REPO_ROOT / ".github" / "hooks" / "scripts" / "validate_implementation_handoff.py"
 )
@@ -161,7 +162,7 @@ def _build_handoff_payload(
     root: Path,
     *,
     plan: str | None = "docs/exec-plans/active/plan.md",
-    agent: str = "implement-feature",
+    agent: str = "code-feature",
     status: str = "completed",
     items: list[str] | None = None,
     changed_files: list[str] | None = None,
@@ -261,10 +262,14 @@ class ImplementationEndHookTests(unittest.TestCase):
             LEGACY_IMPLEMENT_PLAN_DIR.exists(),
             f"Legacy skill directory should be removed: {LEGACY_IMPLEMENT_PLAN_DIR}",
         )
+        self.assertFalse(
+            LEGACY_IMPLEMENT_FEATURE_AGENT.exists(),
+            f"Legacy agent should be renamed: {LEGACY_IMPLEMENT_FEATURE_AGENT}",
+        )
         self.assertTrue(AGENT_PATH.is_file(), f"Missing {AGENT_PATH}")
         fm, body = _parse_agent_markdown(AGENT_PATH)
 
-        self.assertEqual(fm.get("name"), "implement-feature")
+        self.assertEqual(fm.get("name"), "code-feature")
         self.assertIsInstance(fm.get("description"), str)
         self.assertTrue(fm["description"].strip())
         self.assertEqual(fm.get("target"), "github-copilot")
@@ -282,14 +287,14 @@ class ImplementationEndHookTests(unittest.TestCase):
         self.assertGreaterEqual(len(stop_entries), 1)
         entry = stop_entries[0]
         self.assertEqual(entry.get("type"), "command")
-        expected_arg = "validate_implementation_handoff.py --agent implement-feature"
+        expected_arg = "validate_implementation_handoff.py --agent code-feature"
         self.assertIn(expected_arg, str(entry.get("command", "")))
         self.assertIn(expected_arg, str(entry.get("windows", "")))
         self.assertNotIn("timeoutSec", entry)
         self.assertEqual(int(entry.get("timeout", 0)), 15)
 
         self.assertIn("```implementation-handoff-json", body)
-        self.assertIn('"agent": "implement-feature"', body)
+        self.assertIn('"agent": "code-feature"', body)
         self.assertIn("When stuck: fix the harness, not the effort", body)
         self.assertIn("## 5. Closing the plan", body)
         self.assertNotIn("references/when-stuck.md", body)
@@ -304,7 +309,7 @@ class ImplementationEndHookTests(unittest.TestCase):
                 [
                     {
                         "type": "user.message",
-                        "data": {"content": "Inspect .github/agents/implement-feature.agent.md"},
+                        "data": {"content": "Inspect .github/agents/code-feature.agent.md"},
                     },
                     {
                         "type": "assistant.message",
@@ -366,13 +371,13 @@ class ImplementationEndHookTests(unittest.TestCase):
                         )
                         res = validator.evaluate_hook(
                             {"cwd": str(root), "transcriptPath": str(transcript)},
-                            agent="implement-feature",
+                            agent="code-feature",
                         )
                     elif mode == "cc":
                         res = validator.evaluate_hook(
                             {
                                 "cwd": str(root),
-                                "agent_name": "implement-feature",
+                                "agent_name": "code-feature",
                                 "last_assistant_message": handoff,
                                 "stop_hook_active": False,
                             }
@@ -385,11 +390,11 @@ class ImplementationEndHookTests(unittest.TestCase):
                             {
                                 "cwd": str(root),
                                 "transcriptPath": str(parent_t),
-                                "agentName": "implement-feature",
+                                "agentName": "code-feature",
                                 "response": handoff,
                                 "stop_hook_active": False,
                             },
-                            agent="implement-feature",
+                            agent="code-feature",
                         )
                     self.assertEqual(res, {})
 
@@ -406,10 +411,10 @@ class ImplementationEndHookTests(unittest.TestCase):
                 {
                     "cwd": str(root),
                     "transcriptPath": str(parent_t),
-                    "agentName": "implement-feature",
+                    "agentName": "code-feature",
                     "response": "",
                 },
-                agent="implement-feature",
+                agent="code-feature",
             )
             self.assertEqual(res.get("decision"), "block")
             self.assertIn("Silent/empty final assistant response", res["reason"])
@@ -423,7 +428,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             r_missing = validator.evaluate_hook(
                 {
                     "cwd": str(root),
-                    "agent_name": "implement-feature",
+                    "agent_name": "code-feature",
                     "last_assistant_message": "Finished M-01.",
                 }
             )
@@ -433,7 +438,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             r_malformed = validator.evaluate_hook(
                 {
                     "cwd": str(root),
-                    "agent_name": "implement-feature",
+                    "agent_name": "code-feature",
                     "last_assistant_message": "Done.\n\n```implementation-handoff-json\n{bad}\n```",
                 }
             )
@@ -443,7 +448,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             r_trailing = validator.evaluate_hook(
                 {
                     "cwd": str(root),
-                    "agent_name": "implement-feature",
+                    "agent_name": "code-feature",
                     "last_assistant_message": _build_complete_handoff(
                         root, trailing_text="Trailing note."
                     ),
@@ -462,7 +467,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             r_no_heading = validator.evaluate_hook(
                 {
                     "cwd": str(root),
-                    "agent_name": "implement-feature",
+                    "agent_name": "code-feature",
                     "last_assistant_message": _build_complete_handoff(root),
                 }
             )
@@ -483,7 +488,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             r_no_done = validator.evaluate_hook(
                 {
                     "cwd": str(root),
-                    "agent_name": "implement-feature",
+                    "agent_name": "code-feature",
                     "last_assistant_message": _build_complete_handoff(root),
                 }
             )
@@ -503,7 +508,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             r_partial = validator.evaluate_hook(
                 {
                     "cwd": str(root),
-                    "agent_name": "implement-feature",
+                    "agent_name": "code-feature",
                     "last_assistant_message": _build_complete_handoff(
                         root, payload_override=payload_two
                     ),
@@ -533,7 +538,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             res = validator.evaluate_hook(
                 {
                     "cwd": str(root),
-                    "agent_name": "implement-feature",
+                    "agent_name": "code-feature",
                     "last_assistant_message": _build_complete_handoff(
                         root, payload_override=payload
                     ),
@@ -561,7 +566,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             r_plan = validator.evaluate_hook(
                 {
                     "cwd": str(root),
-                    "agent_name": "implement-feature",
+                    "agent_name": "code-feature",
                     "last_assistant_message": _build_complete_handoff(
                         root, payload_override=bad_plan
                     ),
@@ -589,7 +594,7 @@ class ImplementationEndHookTests(unittest.TestCase):
                 validator.evaluate_hook(
                     {
                         "cwd": str(root),
-                        "agent_name": "implement-feature",
+                        "agent_name": "code-feature",
                         "last_assistant_message": _build_complete_handoff(
                             root, payload_override=blocked_ok
                         ),
@@ -615,7 +620,7 @@ class ImplementationEndHookTests(unittest.TestCase):
                 validator.evaluate_hook(
                     {
                         "cwd": str(root),
-                        "agent_name": "implement-feature",
+                        "agent_name": "code-feature",
                         "last_assistant_message": _build_complete_handoff(
                             root, payload_override=needs_ok
                         ),
@@ -633,7 +638,7 @@ class ImplementationEndHookTests(unittest.TestCase):
                 validator.evaluate_hook(
                     {
                         "cwd": str(root),
-                        "agent_name": "implement-feature",
+                        "agent_name": "code-feature",
                         "last_assistant_message": _build_complete_handoff(
                             root, payload_override=needs_missing_plan
                         ),
@@ -657,7 +662,7 @@ class ImplementationEndHookTests(unittest.TestCase):
                     res = validator.evaluate_hook(
                         {
                             "cwd": str(root),
-                            "agent_name": "implement-feature",
+                            "agent_name": "code-feature",
                             "last_assistant_message": _build_complete_handoff(
                                 root, payload_override=empty_blockers
                             ),
@@ -671,7 +676,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             res_missing = validator.evaluate_hook(
                 {
                     "cwd": str(root),
-                    "agent_name": "implement-feature",
+                    "agent_name": "code-feature",
                     "last_assistant_message": _build_complete_handoff(
                         root, payload_override=blocked_missing_plan
                     ),
@@ -698,7 +703,7 @@ class ImplementationEndHookTests(unittest.TestCase):
                     t = _write_transcript(root / f"{label}.jsonl", events)
                     res = validator.evaluate_hook(
                         {"cwd": str(root), "transcriptPath": str(t)},
-                        agent="implement-feature",
+                        agent="code-feature",
                     )
                     self.assertEqual(res.get("decision"), "block")
                     self.assertIn("Silent/empty final assistant response", res["reason"])
@@ -720,7 +725,7 @@ class ImplementationEndHookTests(unittest.TestCase):
                     }
                     if hook_type in ("SubagentStop", "subagentStop"):
                         p1["last_assistant_message"] = "Done."
-                    r1 = validator.evaluate_hook(p1, agent="implement-feature")
+                    r1 = validator.evaluate_hook(p1, agent="code-feature")
                     self.assertEqual(r1.get("decision"), "block")
 
                     # Attempt 2 still invalid -> block #2.
@@ -740,7 +745,7 @@ class ImplementationEndHookTests(unittest.TestCase):
                     }
                     if hook_type in ("SubagentStop", "subagentStop"):
                         p2_bad["last_assistant_message"] = "Still missing JSON."
-                    r2_bad = validator.evaluate_hook(p2_bad, agent="implement-feature")
+                    r2_bad = validator.evaluate_hook(p2_bad, agent="code-feature")
                     self.assertEqual(r2_bad.get("decision"), "block")
 
                     # Attempt 2 fixed -> passes.
@@ -762,7 +767,7 @@ class ImplementationEndHookTests(unittest.TestCase):
                     if hook_type in ("SubagentStop", "subagentStop"):
                         p2_good["last_assistant_message"] = valid_handoff
                     self.assertEqual(
-                        validator.evaluate_hook(p2_good, agent="implement-feature"), {}
+                        validator.evaluate_hook(p2_good, agent="code-feature"), {}
                     )
 
                     # Attempt 3 (2 consecutive blocks == MAX_CONSECUTIVE_BLOCKS) -> allows.
@@ -783,7 +788,7 @@ class ImplementationEndHookTests(unittest.TestCase):
                     if hook_type in ("SubagentStop", "subagentStop"):
                         p3["last_assistant_message"] = "Still broken."
                     self.assertEqual(
-                        validator.evaluate_hook(p3, agent="implement-feature"), {}
+                        validator.evaluate_hook(p3, agent="code-feature"), {}
                     )
 
         # Without a transcript, stop_hook_active=True allows to prevent infinite loops.
@@ -793,7 +798,7 @@ class ImplementationEndHookTests(unittest.TestCase):
                 validator.evaluate_hook(
                     {
                         "cwd": str(root),
-                        "agent_name": "implement-feature",
+                        "agent_name": "code-feature",
                         "last_assistant_message": "Still incomplete.",
                         "stop_hook_active": True,
                     }
@@ -807,7 +812,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             self.assertEqual(
                 validator.evaluate_hook(
                     {"cwd": str(root), "transcriptPath": str(root / "missing.jsonl")},
-                    agent="implement-feature",
+                    agent="code-feature",
                 ),
                 {},
             )
@@ -815,7 +820,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             self.assertEqual(
                 validator.evaluate_hook(
                     {"cwd": str(root), "transcriptPath": str(corrupt)},
-                    agent="implement-feature",
+                    agent="code-feature",
                 ),
                 {},
             )
@@ -824,7 +829,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             )
             res = validator.evaluate_hook(
                 {"cwd": str(root), "transcriptPath": str(mixed)},
-                agent="implement-feature",
+                agent="code-feature",
             )
             self.assertEqual(res.get("decision"), "block")
 
@@ -839,7 +844,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             )
 
             proc_ok = subprocess.run(
-                [sys.executable, str(VALIDATOR_SCRIPT_PATH), "--agent", "implement-feature"],
+                [sys.executable, str(VALIDATOR_SCRIPT_PATH), "--agent", "code-feature"],
                 input=json.dumps(
                     {
                         "cwd": str(root),
@@ -855,11 +860,11 @@ class ImplementationEndHookTests(unittest.TestCase):
             self.assertEqual(json.loads(proc_ok.stdout), {})
 
             proc_block = subprocess.run(
-                [sys.executable, str(VALIDATOR_SCRIPT_PATH), "--agent", "implement-feature"],
+                [sys.executable, str(VALIDATOR_SCRIPT_PATH), "--agent", "code-feature"],
                 input=json.dumps(
                     {
                         "cwd": str(root),
-                        "agentName": "implement-feature",
+                        "agentName": "code-feature",
                         "response": "Done without JSON.",
                         "stop_hook_active": False,
                     }
@@ -876,7 +881,7 @@ class ImplementationEndHookTests(unittest.TestCase):
                 input=json.dumps(
                     {
                         "cwd": str(root),
-                        "agent_name": "implement-feature",
+                        "agent_name": "code-feature",
                         "last_assistant_message": "Incomplete.",
                     }
                 ),
@@ -888,7 +893,7 @@ class ImplementationEndHookTests(unittest.TestCase):
             self.assertEqual(json.loads(proc_payload_agent.stdout).get("decision"), "block")
 
             proc_bad = subprocess.run(
-                [sys.executable, str(VALIDATOR_SCRIPT_PATH), "--agent", "implement-feature"],
+                [sys.executable, str(VALIDATOR_SCRIPT_PATH), "--agent", "code-feature"],
                 input="{broken",
                 text=True,
                 capture_output=True,

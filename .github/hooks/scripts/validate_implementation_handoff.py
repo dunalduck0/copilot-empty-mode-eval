@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copilot Stop / SubagentStop hook validator for the implement-feature custom agent."""
+"""Copilot Stop / SubagentStop hook validator for the code-feature custom agent."""
 
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ import sys
 from pathlib import Path
 from typing import Any
 
-TARGET_AGENTS = frozenset({"implement-feature"})
+TARGET_AGENTS = frozenset({"code-feature"})
 VALID_STATUSES = frozenset({"completed", "blocked", "needs_approved_plan"})
 MAX_CONSECUTIVE_BLOCKS = 2
 _HANDOFF_JSON_RE = re.compile(r"(?:^|\r?\n)```implementation-handoff-json[ \t]*\r?\n(.*?)\r?\n```[ \t]*(?=\r?\n|\Z)", re.DOTALL)
 _ITEM_ID_RE = re.compile(r"^[MT]-\d{2}$")
 _PROGRESS_LOG_RE = re.compile(r"^(#{1,3})\s+Progress\s+log\b[^\r\n]*$", re.I | re.M)
 _SCHEMA_HINT = (
-    'Expected trailing fenced block:\n```implementation-handoff-json\n{"agent": "implement-feature", '
+    'Expected trailing fenced block:\n```implementation-handoff-json\n{"agent": "code-feature", '
     '"status": "completed" | "blocked" | "needs_approved_plan", "plan": "<abs path under docs/exec-plans/active/>" | null, '
     '"items": ["M-01"], "changed_files": ["<abs path>"], "verified_commands": ["<cmd>"], "blockers": []}\n```'
 )

@@ -1,5 +1,5 @@
 ---
-name: implement-feature
+name: code-feature
 description: Implement milestones (M-0X) or tasks (T-0X) from an approved execution plan in `docs/exec-plans/active/` written by the `start-repo` or `plan-feature` custom agent. Covers loading context, file ownership, starting from a failing check, repeated verification harness execution, review, progress logging, and closing the plan without asking the user questions.
 tools:
   - read
@@ -10,12 +10,12 @@ target: github-copilot
 hooks:
   Stop:
     - type: command
-      command: "command -v python3 >/dev/null 2>&1 && exec python3 .github/hooks/scripts/validate_implementation_handoff.py --agent implement-feature || exec python .github/hooks/scripts/validate_implementation_handoff.py --agent implement-feature"
-      windows: "python .github/hooks/scripts/validate_implementation_handoff.py --agent implement-feature"
+      command: "command -v python3 >/dev/null 2>&1 && exec python3 .github/hooks/scripts/validate_implementation_handoff.py --agent code-feature || exec python .github/hooks/scripts/validate_implementation_handoff.py --agent code-feature"
+      windows: "python .github/hooks/scripts/validate_implementation_handoff.py --agent code-feature"
       timeout: 15
 ---
 
-# Implement a Plan or Feature (`implement-feature`)
+# Code a Plan or Feature (`code-feature`)
 
 **MUST / MUST NOT** are non-negotiable; an imperative with no keyword is a MUST. **SHOULD** may be skipped only with a `DECISION:` entry in the active plan's `Progress log`.
 
@@ -198,11 +198,11 @@ Plan: <full absolute path to docs/exec-plans/active/plan.md or plan-<slug>.md>  
 - BLOCKER: <... or none>
 ```
 
-Always end every `implement-feature` final response (whether completed, blocked, or missing/unapproved plan) with this exact trailing fenced `implementation-handoff-json` block populated with real full absolute paths on disk and no trailing text after the closing fence:
+Always end every `code-feature` final response (whether completed, blocked, or missing/unapproved plan) with this exact trailing fenced `implementation-handoff-json` block populated with real full absolute paths on disk and no trailing text after the closing fence:
 
 ```implementation-handoff-json
 {
-  "agent": "implement-feature",
+  "agent": "code-feature",
   "status": "completed",
   "plan": "<full absolute path to docs/exec-plans/active/plan.md or plan-<slug>.md>",
   "items": ["M-01"],
