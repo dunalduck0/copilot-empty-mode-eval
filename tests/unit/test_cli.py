@@ -1,0 +1,457 @@
+"""Unit tests for `empty_mode_eval.cli` and `empty_mode_eval.__main__` (`C-05`, `A-05`)."""
+
+from __future__ import annotations
+
+import argparse
+import runpy
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from empty_mode_eval.cli import DEFAULT_PROMPT, build_parser, main
+from empty_mode_eval.config import (
+    ENV_AZURE_BASE_URL,
+    ENV_AZURE_DEPLOYMENT,
+    ENV_CONTEXT_TIER,
+    ENV_COPILOT_MODEL,
+    ENV_REASONING_EFFORT,
+    ENV_TIMEOUT_SECONDS,
+    RuntimeConfig,
+)
+from empty_mode_eval.contracts import (
+    ExecutionRequest,
+    ExecutionResult,
+    ProviderError,
+    TokenUsage,
+)
+
+SYNTHETIC_URL_MARKER = "https://secret-cli-endpoint.openai.azure.com/openai/v1/"
+SYNTHETIC_DEPLOYMENT_MARKER = "secret-cli-deployment-gpt-5.6"
+SYNTHETIC_TOKEN_MARKER = "Bearer eyJ-secret-cli-token-marker"
+
+
+def _set_valid_env(monkeypatch: pytest.MonkeyPatch, **overrides: str) -> dict[str, str]:
+    values = {
+        ENV_AZURE_BASE_URL: SYNTHETIC_URL_MARKER,
+        ENV_AZURE_DEPLOYMENT: SYNTHETIC_DEPLOYMENT_MARKER,
+        ENV_COPILOT_MODEL: SYNTHETIC_DEPLOYMENT_MARKER,
+        ENV_REASONING_EFFORT: "high",
+        ENV_CONTEXT_TIER: "long_context",
+        ENV_TIMEOUT_SECONDS: "60.0",
+    }
+    values.update(overrides)
+    for key, value in values.items():
+        monkeypatch.setenv(key, value)
+    return values
+
+
+def test_build_parser_exposes_validate_config_compare_and_check_subcommands() -> None:
+    """`build_parser()` returns an `ArgumentParser` with the `C-05` subcommands and flags."""
+    parser = build_parser()
+    assert isinstance(parser, argparse.ArgumentParser)
+    assert parser.prog == "empty-mode-eval"
+
+    ns_validate = parser.parse_args(["validate-config"])
+    assert ns_validate.command == "validate-config"
+
+    ns_compare_defaults = parser.parse_args(["compare"])
+    assert ns_compare_defaults.command == "compare"
+    assert ns_compare_defaults.prompt is None
+    assert ns_compare_defaults.system_prompt is None
+    assert ns_compare_defaults.repetitions == 1
+    assert ns_compare_defaults.live is False
+
+    ns_compare_custom = parser.parse_args(
+        [
+            "compare",
+            "--prompt",
+            "Explain recursion in one sentence.",
+            "--system-prompt",
+            "Be concise.",
+            "--repetitions",
+            "3",
+            "--live",
+        ]
+    )
+    assert ns_compare_custom.command == "compare"
+    assert ns_compare_custom.prompt == "Explain recursion in one sentence."
+    assert ns_compare_custom.system_prompt == "Be concise."
+    assert ns_compare_custom.repetitions == 3
+    assert ns_compare_custom.live is True
+
+    ns_check = parser.parse_args(["check"])
+    assert ns_check.command == "check"
+
+
+def test_validate_config_returns_zero_and_redacts_endpoint_and_deployment(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`validate-config` exits `0` on valid config without echoing Azure endpoint or deployment."""
+    _set_valid_env(monkeypatch)
+
+    exit_code = main(["validate-config"])
+    captured = capsys.readouterr()
+
+    assert exit_code == 0
+    assert "high" in captured.out
+    assert "long_context" in captured.out
+    assert SYNTHETIC_URL_MARKER not in captured.out
+    assert "secret-cli-endpoint" not in captured.out
+    assert SYNTHETIC_DEPLOYMENT_MARKER not in captured.out
+    assert SYNTHETIC_URL_MARKER not in captured.err
+    assert SYNTHETIC_DEPLOYMENT_MARKER not in captured.err
+
+
+def test_validate_config_returns_nonzero_with_redacted_stderr_on_invalid_config(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`validate-config` returns non-zero and writes redacted error output on invalid config."""
+    _set_valid_env(
+        monkeypatch,
+        **{
+            ENV_AZURE_BASE_URL: f"http://user:{SYNTHETIC_TOKEN_MARKER}@secret-cli-endpoint.example.com/",
+        },
+    )
+
+    exit_code = main(["validate-config"])
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    assert ENV_AZURE_BASE_URL in captured.err
+    assert SYNTHETIC_URL_MARKER not in captured.err
+    assert "secret-cli-endpoint" not in captured.err
+    assert SYNTHETIC_DEPLOYMENT_MARKER not in captured.err
+    assert SYNTHETIC_TOKEN_MARKER not in captured.err
+    assert captured.out == ""
+
+
+def test_compare_without_live_flag_exits_two_and_invokes_neither_provider(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`compare` without `--live` exits `2` before loading config or providers (`A-05`)."""
+    load_called = False
+    direct_called = False
+    copilot_called = False
+
+    def fail_load_config(*args: Any, **kwargs: Any) -> RuntimeConfig:
+        nonlocal load_called
+        load_called = True
+        raise AssertionError("load_config must not be called when --live is omitted")
+
+    class FailDirectProvider:
+        def __init__(self, config: RuntimeConfig) -> None:
+            nonlocal direct_called
+            direct_called = True
+
+    class FailCopilotProvider:
+        def __init__(self, config: RuntimeConfig) -> None:
+            nonlocal copilot_called
+            copilot_called = True
+
+    monkeypatch.setattr("empty_mode_eval.cli.load_config", fail_load_config)
+    monkeypatch.setattr("empty_mode_eval.cli.DirectResponsesProvider", FailDirectProvider)
+    monkeypatch.setattr("empty_mode_eval.cli.CopilotEmptyProvider", FailCopilotProvider)
+
+    exit_code = main(["compare", "--repetitions", "1"])
+    captured = capsys.readouterr()
+
+    assert exit_code == 2
+    assert "--live" in captured.err
+    assert not load_called
+    assert not direct_called
+    assert not copilot_called
+    assert captured.out == ""
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["compare", "--live", "--repetitions", "0"],
+        ["compare", "--live", "--repetitions", "-1"],
+        ["compare", "--live", "--prompt", ""],
+        ["compare", "--live", "--prompt", "   \t  "],
+    ],
+)
+def test_compare_rejects_non_positive_repetitions_and_blank_prompt_before_invoking_providers(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+) -> None:
+    """`compare` rejects `--repetitions < 1` and blank `--prompt` with exit code `2` (`C-05`)."""
+    provider_constructed = False
+
+    class FailProvider:
+        def __init__(self, config: RuntimeConfig) -> None:
+            nonlocal provider_constructed
+            provider_constructed = True
+
+    monkeypatch.setattr("empty_mode_eval.cli.DirectResponsesProvider", FailProvider)
+    monkeypatch.setattr("empty_mode_eval.cli.CopilotEmptyProvider", FailProvider)
+
+    exit_code = main(argv)
+    captured = capsys.readouterr()
+
+    assert exit_code == 2
+    assert captured.err != ""
+    assert not provider_constructed
+    assert captured.out == ""
+
+
+def test_compare_live_executes_both_providers_and_prints_side_by_side_stdout(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`compare --live` runs both providers sequentially and prints side-by-side stdout (`C-05`)."""
+    _set_valid_env(monkeypatch)
+    call_order: list[tuple[str, ExecutionRequest]] = []
+
+    class FakeDirectProvider:
+        def __init__(self, config: RuntimeConfig) -> None:
+            self.config = config
+
+        def execute(self, request: ExecutionRequest) -> ExecutionResult:
+            call_order.append(("direct_responses", request))
+            return ExecutionResult(
+                provider_name="direct_responses",
+                model=self.config.azure_deployment,
+                response_text="Direct Azure answer for human review.",
+                finish_reason="completed",
+                usage=TokenUsage(
+                    input_tokens=42,
+                    output_tokens=18,
+                    cached_tokens=None,
+                    reasoning_tokens=7,
+                ),
+                elapsed_ms=123.45,
+            )
+
+    class FakeCopilotProvider:
+        def __init__(self, config: RuntimeConfig) -> None:
+            self.config = config
+
+        def execute(self, request: ExecutionRequest) -> ExecutionResult:
+            call_order.append(("copilot_empty", request))
+            return ExecutionResult(
+                provider_name="copilot_empty",
+                model=self.config.copilot_model,
+                response_text="Copilot empty-mode answer for human review.",
+                finish_reason=None,
+                usage=TokenUsage(
+                    input_tokens=40,
+                    output_tokens=16,
+                    cached_tokens=12,
+                    reasoning_tokens=None,
+                ),
+                elapsed_ms=98.76,
+            )
+
+    monkeypatch.setattr("empty_mode_eval.cli.DirectResponsesProvider", FakeDirectProvider)
+    monkeypatch.setattr("empty_mode_eval.cli.CopilotEmptyProvider", FakeCopilotProvider)
+
+    exit_code = main(
+        [
+            "compare",
+            "--live",
+            "--repetitions",
+            "2",
+            "--system-prompt",
+            "Answer directly.",
+        ]
+    )
+    captured = capsys.readouterr()
+
+    assert exit_code == 0
+    assert captured.err == ""
+    assert len(call_order) == 4
+    assert [provider for provider, _ in call_order] == [
+        "direct_responses",
+        "copilot_empty",
+        "direct_responses",
+        "copilot_empty",
+    ]
+    for _, req in call_order:
+        assert req.prompt == DEFAULT_PROMPT
+        assert req.system_prompt == "Answer directly."
+        assert req.reasoning_effort == "high"
+        assert req.context_tier == "long_context"
+
+    stdout = captured.out
+    assert "Repetition 1/2" in stdout
+    assert "Repetition 2/2" in stdout
+    assert "direct_responses" in stdout
+    assert "copilot_empty" in stdout
+    assert "Direct Azure answer for human review." in stdout
+    assert "Copilot empty-mode answer for human review." in stdout
+    assert "123.45" in stdout
+    assert "98.76" in stdout
+    assert "input_tokens" in stdout
+    assert "output_tokens" in stdout
+    assert "cached_tokens" in stdout
+    assert "reasoning_tokens" in stdout
+    assert "42" in stdout
+    assert "18" in stdout
+    assert "7" in stdout
+    assert "40" in stdout
+    assert "16" in stdout
+    assert "12" in stdout
+    assert "null" in stdout
+    assert SYNTHETIC_URL_MARKER not in stdout
+    assert "secret-cli-endpoint" not in stdout
+    assert SYNTHETIC_DEPLOYMENT_MARKER not in stdout
+
+
+def test_compare_live_preserves_public_urls_in_responses_while_redacting_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Response bodies keep public URLs/JSON intact while redacting configured secrets (`C-05`)."""
+    _set_valid_env(monkeypatch)
+    json_answer = '{"url":"https://docs.python.org/3/","ok":true}'
+    mixed_answer = (
+        f"Docs: https://example.org/guide?ref=1 "
+        f"secret={SYNTHETIC_URL_MARKER} deploy={SYNTHETIC_DEPLOYMENT_MARKER} "
+        f"auth={SYNTHETIC_TOKEN_MARKER}"
+    )
+
+    class FakeDirectProvider:
+        def __init__(self, config: RuntimeConfig) -> None:
+            self.config = config
+
+        def execute(self, request: ExecutionRequest) -> ExecutionResult:
+            return ExecutionResult(
+                provider_name="direct_responses",
+                model=self.config.azure_deployment,
+                response_text=json_answer,
+                finish_reason="completed",
+                usage=TokenUsage(input_tokens=10, output_tokens=12),
+                elapsed_ms=50.0,
+            )
+
+    class FakeCopilotProvider:
+        def __init__(self, config: RuntimeConfig) -> None:
+            self.config = config
+
+        def execute(self, request: ExecutionRequest) -> ExecutionResult:
+            return ExecutionResult(
+                provider_name="copilot_empty",
+                model=self.config.copilot_model,
+                response_text=mixed_answer,
+                finish_reason="stop",
+                usage=TokenUsage(input_tokens=12, output_tokens=14),
+                elapsed_ms=45.0,
+            )
+
+    monkeypatch.setattr("empty_mode_eval.cli.DirectResponsesProvider", FakeDirectProvider)
+    monkeypatch.setattr("empty_mode_eval.cli.CopilotEmptyProvider", FakeCopilotProvider)
+
+    exit_code = main(["compare", "--live", "--prompt", "Return docs URL JSON"])
+    captured = capsys.readouterr()
+
+    assert exit_code == 0
+    assert json_answer in captured.out
+    assert "https://example.org/guide?ref=1" in captured.out
+    assert SYNTHETIC_URL_MARKER not in captured.out
+    assert "secret-cli-endpoint" not in captured.out
+    assert SYNTHETIC_DEPLOYMENT_MARKER not in captured.out
+    assert SYNTHETIC_TOKEN_MARKER not in captured.out
+    assert "eyJ-secret-cli-token-marker" not in captured.out
+
+
+def test_compare_live_handles_configuration_and_provider_errors_with_redacted_stderr(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`compare --live` returns `1` and redacts sensitive markers on `ProviderError` (`A-05`)."""
+    _set_valid_env(monkeypatch)
+
+    class FailingDirectProvider:
+        def __init__(self, config: RuntimeConfig) -> None:
+            self.config = config
+
+        def execute(self, request: ExecutionRequest) -> ExecutionResult:
+            raise ProviderError(
+                f"Simulated failure against {SYNTHETIC_URL_MARKER} "
+                f"deployment {SYNTHETIC_DEPLOYMENT_MARKER} with {SYNTHETIC_TOKEN_MARKER}"
+            )
+
+    monkeypatch.setattr("empty_mode_eval.cli.DirectResponsesProvider", FailingDirectProvider)
+
+    exit_code = main(["compare", "--live", "--prompt", "Hello world"])
+    captured = capsys.readouterr()
+
+    assert exit_code == 1
+    assert captured.out == ""
+    assert "Simulated failure" in captured.err
+    assert SYNTHETIC_URL_MARKER not in captured.err
+    assert "secret-cli-endpoint" not in captured.err
+    assert SYNTHETIC_DEPLOYMENT_MARKER not in captured.err
+    assert SYNTHETIC_TOKEN_MARKER not in captured.err
+    assert "eyJ-secret-cli-token-marker" not in captured.err
+
+
+def test_check_subcommand_runs_verification_suite_and_propagates_failure_exit_code(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`check` runs all offline verification commands and propagates failure status (`C-05`)."""
+    executed_commands: list[list[str]] = []
+
+    def fake_run(cmd: list[str], *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        executed_commands.append(list(cmd))
+        return subprocess.CompletedProcess(args=cmd, returncode=0)
+
+    monkeypatch.setattr("empty_mode_eval.cli.subprocess.run", fake_run)
+
+    exit_code = main(["check"])
+    captured = capsys.readouterr()
+
+    assert exit_code == 0
+    assert captured.err == ""
+    assert len(executed_commands) == 7
+
+    joined_commands = [" ".join(cmd) for cmd in executed_commands]
+    assert any("ruff format --check ." in cmd for cmd in joined_commands)
+    assert any("ruff check ." in cmd for cmd in joined_commands)
+    assert any("pyright" in cmd for cmd in joined_commands)
+    assert any("tools/architecture_lint.py" in cmd for cmd in joined_commands)
+    assert any("pytest tests/unit -q" in cmd for cmd in joined_commands)
+    assert any("pytest tests/architecture -q" in cmd for cmd in joined_commands)
+    assert any(cmd.endswith("uv build") or cmd == "uv build" for cmd in joined_commands)
+
+    executed_commands.clear()
+
+    def failing_run(cmd: list[str], *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        executed_commands.append(list(cmd))
+        if len(executed_commands) == 3:
+            return subprocess.CompletedProcess(args=cmd, returncode=4)
+        return subprocess.CompletedProcess(args=cmd, returncode=0)
+
+    monkeypatch.setattr("empty_mode_eval.cli.subprocess.run", failing_run)
+
+    fail_code = main(["check"])
+    fail_captured = capsys.readouterr()
+    assert fail_code == 4
+    assert len(executed_commands) == 3
+    assert fail_captured.err != ""
+
+
+def test_python_m_empty_mode_eval_entrypoint_delegates_to_cli_main(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`src/empty_mode_eval/__main__.py` invokes `cli.main()` and raises `SystemExit` (`C-05`)."""
+
+    def fake_main(argv: list[str] | None = None) -> int:
+        return 0
+
+    monkeypatch.setattr("empty_mode_eval.cli.main", fake_main)
+    main_file = Path(__file__).resolve().parents[2] / "src" / "empty_mode_eval" / "__main__.py"
+
+    with pytest.raises(SystemExit) as exc_info:
+        runpy.run_path(str(main_file), run_name="__main__")
+
+    assert exc_info.value.code == 0
