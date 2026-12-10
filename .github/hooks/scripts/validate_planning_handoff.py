@@ -19,6 +19,12 @@ ARTIFACT_KEY_MAP = {
     "plan": "docs/exec-plans/active/plan.md",
     "verification": "docs/verification.md",
 }
+TIMELESS_SPECS = (
+    "AGENTS.md",
+    "ARCHITECTURE.md",
+    "docs/design-docs/design.md",
+    "docs/verification.md",
+)
 WRITE_TOOLS = frozenset(
     {
         "create",
@@ -33,6 +39,13 @@ WRITE_TOOLS = frozenset(
     }
 )
 MAX_CONSECUTIVE_BLOCKS = 2
+_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})([^\r\n]*)$")
+_FENCE_CLOSE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
+_STATUS_HEADER_RE = re.compile(
+    r"(?:^[ \t]*(?:(?:[-*+]|>)[ \t]+)?|[ \t]{2,}|[|][ \t]*)[*_]*(?:Enforcement\s+)?Status[*_]*\s*:",
+    re.I | re.M,
+)
+_MILESTONE_ID_RE = re.compile(r"(?<![A-Za-z0-9_-])M-\d{2}(?![A-Za-z0-9_-])")
 _HANDOFF_JSON_RE = re.compile(
     r"(?:^|\r?\n)```planning-handoff-json[ \t]*\r?\n(.*?)\r?\n```[ \t]*(?=\r?\n|\Z)", re.DOTALL
 )
@@ -161,6 +174,33 @@ def _extract_final_message(turn: list[dict[str, Any]]) -> str:
     )
 
 
+def _strip_code_fences(text: str) -> str:
+    """Strip properly closed CommonMark backtick or tilde fenced code blocks."""
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    i, n = 0, len(lines)
+    while i < n:
+        if m := _FENCE_OPEN_RE.match(lines[i].rstrip("\r\n")):
+            fence, info = m.group(1), m.group(2)
+            if not (fence[0] == "`" and "`" in info):
+                close_idx = next(
+                    (
+                        j
+                        for j in range(i + 1, n)
+                        if (cm := _FENCE_CLOSE_RE.match(lines[j].rstrip("\r\n")))
+                        and cm.group(1)[0] == fence[0]
+                        and len(cm.group(1)) >= len(fence)
+                    ),
+                    None,
+                )
+                if close_idx is not None:
+                    i = close_idx + 1
+                    continue
+        out.append(lines[i])
+        i += 1
+    return "".join(out)
+
+
 def validate_planning_artifacts(root: Path) -> list[str]:
     issues, contents = [], {}
     for rel in ARTIFACT_KEY_MAP.values():
@@ -211,9 +251,22 @@ def validate_planning_artifacts(root: Path) -> list[str]:
             "docs/verification.md is missing the verification table.",
         ),
     )
-    return issues + [
-        msg for rel, pred, msg in checks if rel in contents and not pred(contents[rel])
-    ]
+    issues.extend(msg for rel, pred, msg in checks if rel in contents and not pred(contents[rel]))
+    for rel in TIMELESS_SPECS:
+        if rel not in contents:
+            continue
+        prose = _strip_code_fences(contents[rel])
+        if _STATUS_HEADER_RE.search(prose):
+            issues.append(
+                f"{rel} must stay timeless and must not contain 'Status:' or "
+                "'Enforcement status:' lines; track status only in docs/exec-plans/active/plan.md."
+            )
+        if m := _MILESTONE_ID_RE.search(prose):
+            issues.append(
+                f"{rel} must stay timeless and must not contain milestone IDs "
+                f"(found '{m.group(0)}'); track milestones only in docs/exec-plans/active/plan.md."
+            )
+    return issues
 
 
 def validate_handoff_message(final_msg: str, raw_cwd: str, root: Path, agent: str) -> list[str]:

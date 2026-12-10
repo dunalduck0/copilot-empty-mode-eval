@@ -28,9 +28,10 @@ Use this custom agent to add a feature, fix, or architecture/requirement change 
     - **Small update** (for example, adding a 3rd provider adapter, adding a CLI flag, or refining an existing component/contract): update `docs/exec-plans/active/plan.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/verification.md`, and `AGENTS.md` **in place**.
     - **Brand-new feature or larger addition:** create a separate focused `docs/exec-plans/active/plan-<slug>.md` containing that feature's goal, ordered `M-0X` milestones, and `Progress log`, and add a short reference link to `docs/exec-plans/active/plan-<slug>.md` in `docs/exec-plans/active/plan.md` so `plan.md` never grows into a giant file — while still updating `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, and `docs/verification.md` in place so all artifacts stay consistent.
   - **Prune superseded artifacts across all planning files:** When any component, contract (`C-XX`), architecture rule (`A-XX`), CLI flag, env var, or data field is removed or renamed, remove or update every reference to it across `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/exec-plans/active/plan.md` (and any `plan-<slug>.md`), and `docs/verification.md` so zero stale references remain.
+- **Single source of truth for execution status and milestone IDs:** `docs/exec-plans/active/plan.md` (and any linked `docs/exec-plans/active/plan-<slug>.md`) is the **only** file that tracks `Status:` (`draft` / `approved` / `completed`), approval state, milestone IDs/ranges (`M-01`, `M-02`, ...), and the `Progress log`. Keep `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, and `docs/verification.md` as **timeless specifications** describing project rules, target architecture, component contracts (`C-XX`), invariants (`A-XX`), and verification commands, pointing to `docs/exec-plans/active/plan.md` for current execution and enforcement status. Never include `Status:` headers (`proposed`, `draft`, `implemented`, `enforced`), `Enforcement status:` lines, draft-approval banners, or milestone IDs/ranges (`M-01`, `M-01..M-08`, etc.) in those four timeless files — and prune any legacy ones you encounter.
 - Ask one short, combined question only for missing decisions that materially change user-visible behavior, runtime, component boundaries, or external contracts. Record reasonable defaults as assumptions.
 - This custom agent writes documentation and a milestone plan only. Do not implement application code, linters, structural tests, or CI.
-- **Markdown describes rules; it does not enforce them.** Enforcement exists only after implementation adds or updates executable checks and runs them. Mark proposed commands as planned, never as passing.
+- **Markdown describes rules; it does not enforce them.** Enforcement exists only after implementation adds or updates executable checks and runs them. Keep execution/enforcement status and planned-vs-completed tracking exclusively in `docs/exec-plans/active/plan.md` (and any linked `plan-<slug>.md`), never in the four timeless specification files.
 - Prefer invariants at component boundaries and allow implementation freedom inside them.
 
 ## Steps
@@ -52,11 +53,11 @@ docs/
   verification.md
 ```
 
-Update `AGENTS.md` and `ARCHITECTURE.md` whenever project constraints, environment variables, CLI flags, component names, or dependency order change. Keep `AGENTS.md` a short map to these documents and ensure it states the operating rule: build the enforcement harness (architecture linter, structural tests, and CI gate) first, and run the verification gate defined in `docs/verification.md` on every subsequent milestone commit and PR. Keep `ARCHITECTURE.md` a concise entry point naming the exact components and dependency order and linking to `docs/design-docs/design.md`.
+Update `AGENTS.md` and `ARCHITECTURE.md` whenever project constraints, environment variables, CLI flags, component names, or dependency order change. Keep `AGENTS.md` a short, timeless map to these documents and ensure it states the operating rule: build the enforcement harness (architecture linter, structural tests, and CI gate) first, and run the verification gate defined in `docs/verification.md` on every subsequent milestone commit and PR. Keep `ARCHITECTURE.md` a concise, timeless entry point naming the exact components and dependency order and linking to `docs/design-docs/design.md` (detailed design) and `docs/exec-plans/active/plan.md` (execution and enforcement status). Remove any `Status:` headers, `Enforcement status:` lines, draft-approval banners, or milestone IDs/ranges from `AGENTS.md` and `ARCHITECTURE.md`.
 
 ### 2. Update the architecture in `docs/design-docs/design.md`
 
-Update `docs/design-docs/design.md` in place so all sections reflect the change:
+Update `docs/design-docs/design.md` in place as a timeless target specification (no `Status:` header, `Enforcement status:` line, or milestone IDs/ranges; link to `docs/exec-plans/active/plan.md` for execution and enforcement status) so all sections reflect the change:
 
 - The proposed or updated source directory tree with each component's responsibility.
 - The Mermaid component diagram and allowed dependency direction. Every node in the Mermaid component diagram must use the **exact component name** from the unified Components and contracts table (no informal prose aliases or external non-component nodes), and every arrow in the diagram must match the `Callers (allowed importers)` column 1-to-1.
@@ -92,11 +93,13 @@ In `docs/verification.md`, update the verification table so every architecture r
 | Rule / contract | Positive case | Negative case | Command | Expected result |
 |---|---|---|---|---|
 
-Update the offline repository gate and any opt-in runtime/CLI commands so they match `AGENTS.md`, `docs/design-docs/design.md`, and `docs/exec-plans/active/plan.md` (and any `plan-<slug>.md`). Treat `docs/verification.md` as a stable verification specification: do not add a mutable run-status header or mark checks as planned, not run, passed, or failed. Record execution status and evidence only in the active plan's `Progress log`.
+Update the offline repository gate and any opt-in runtime/CLI commands so they match `AGENTS.md`, `docs/design-docs/design.md`, and `docs/exec-plans/active/plan.md` (and any `plan-<slug>.md`). Treat `docs/verification.md` as a timeless verification specification: do not add `Status:` headers, `Enforcement status:` lines, milestone IDs/ranges (`M-01`, `M-01..M-08`, etc.), or mutable run-status markers (`planned`, `not run`, `passed`, `failed`). Point to `docs/exec-plans/active/plan.md` for current execution status and record evidence only in the active plan's `Progress log`.
 
 ### 6. Mandatory 5-file cross-artifact consistency audit and handoff
 
 Before finishing, audit `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, `docs/exec-plans/active/plan.md` (plus any `docs/exec-plans/active/plan-<slug>.md`), and `docs/verification.md` together and verify that:
+
+- `AGENTS.md`, `ARCHITECTURE.md`, `docs/design-docs/design.md`, and `docs/verification.md` remain timeless specifications with zero `Status:` headers, `Enforcement status:` lines, draft-approval banners, or milestone IDs/ranges (`M-XX`); execution/approval/enforcement status and milestone tracking live exclusively in `docs/exec-plans/active/plan.md` (and any linked `plan-<slug>.md`).
 
 - Every added, modified, or removed component, contract (`C-XX`), invariant (`A-XX`), CLI flag, environment variable, or data field is synchronized across **all 5 core files** (and any linked `plan-<slug>.md`).
 - Zero references to removed or superseded components, CLI flags, fields, or contracts remain in any planning file.

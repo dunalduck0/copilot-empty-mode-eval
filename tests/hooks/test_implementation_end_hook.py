@@ -295,6 +295,8 @@ class ImplementationEndHookTests(unittest.TestCase):
         self.assertIn('"agent": "code-feature"', body)
         self.assertIn("When stuck: fix the harness, not the effort", body)
         self.assertIn("## 5. Closing the plan", body)
+        self.assertIn("timeless specifications", body)
+        self.assertNotIn("and `docs/design-docs/design.md` (`Status`", body)
         self.assertNotIn("references/when-stuck.md", body)
         self.assertNotIn("references/closing-the-plan.md", body)
         self.assertNotIn("SKILL.md", body)
