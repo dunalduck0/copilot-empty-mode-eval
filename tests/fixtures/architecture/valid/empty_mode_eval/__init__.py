@@ -1,0 +1,1 @@
+"""Valid architecture fixture package."""
