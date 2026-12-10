@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -833,6 +835,285 @@ def test_copilot_default_execute_rejects_malformed_usage_in_later_multistep_even
 
         async def create_session(self, **_kwargs: Any) -> MultiStepBadUsageSession:
             return MultiStepBadUsageSession()
+
+    monkeypatch.setattr(copilot_default_mod, "CopilotClient", FakeCopilotClient)
+
+    provider = CopilotDefaultProvider(_make_config(model=SYNTHETIC_DEPLOYMENT_MARKER))
+    with pytest.raises(ProviderError) as exc_info:
+        provider.execute(_make_request())
+
+    err_text = str(exc_info.value)
+    assert SYNTHETIC_URL_MARKER not in err_text
+    assert SYNTHETIC_DEPLOYMENT_MARKER not in err_text
+    assert exc_info.value.__cause__ is None
+    assert exc_info.value.__context__ is None
+
+
+@pytest.mark.parametrize("should_fail", [False, True])
+def test_copilot_default_execute_uses_isolated_temp_base_directory_and_preserves_workspace_cwd(
+    monkeypatch: pytest.MonkeyPatch,
+    should_fail: bool,
+) -> None:
+    """Isolated temp `base_directory` outlives shutdown, cleans up on success/error, keeps cwd."""
+    initial_cwd = os.getcwd()
+    observed: dict[str, Any] = {}
+
+    class TrackingSession:
+        def on(self, _handler: Callable[[Any], None]) -> Callable[[], None]:
+            return lambda: None
+
+        async def send_and_wait(self, _prompt: str, *, timeout: float = 60.0) -> Any:
+            _ = timeout
+            observed["cwd_during_turn"] = os.getcwd()
+            observed["base_dir_exists_during_turn"] = Path(observed["base_directory"]).is_dir()
+            if should_fail:
+                raise RuntimeError("boom during turn")
+            return SimpleNamespace(data=AssistantMessageData(content="OK", message_id="msg-1"))
+
+        async def disconnect(self) -> None:
+            observed["base_dir_exists_at_disconnect"] = Path(observed["base_directory"]).is_dir()
+
+    class TrackingCopilotClient:
+        def __init__(self, **kwargs: Any) -> None:
+            runtime = kwargs.get("runtime")
+            observed["runtime"] = runtime
+            observed["base_directory"] = getattr(runtime, "base_directory", None)
+            observed["runtime_working_directory"] = getattr(runtime, "working_directory", None)
+
+        async def __aenter__(self) -> TrackingCopilotClient:
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            observed["base_dir_exists_at_stop"] = Path(observed["base_directory"]).is_dir()
+
+        async def create_session(self, **kwargs: Any) -> TrackingSession:
+            observed["session_kwargs"] = kwargs
+            return TrackingSession()
+
+    monkeypatch.setattr(copilot_default_mod, "CopilotClient", TrackingCopilotClient)
+
+    provider = CopilotDefaultProvider(_make_config())
+    if should_fail:
+        with pytest.raises(ProviderError):
+            provider.execute(_make_request())
+    else:
+        result = provider.execute(_make_request())
+        assert result.response_text == "OK"
+
+    base_dir = observed["base_directory"]
+    assert isinstance(base_dir, str)
+    assert base_dir != initial_cwd
+    assert observed["runtime_working_directory"] is None
+    assert "working_directory" not in observed["session_kwargs"]
+    assert observed["cwd_during_turn"] == initial_cwd
+    assert os.getcwd() == initial_cwd
+    assert observed["base_dir_exists_during_turn"] is True
+    assert observed["base_dir_exists_at_disconnect"] is True
+    assert observed["base_dir_exists_at_stop"] is True
+    assert not Path(base_dir).exists()
+
+
+@pytest.mark.parametrize(
+    ("reply_finish_reason", "expected_finish_reason"),
+    [
+        ("stop", "stop"),
+        (None, None),
+    ],
+)
+def test_copilot_default_execute_tracks_final_step_finish_reason_over_earlier_tool_calls(
+    monkeypatch: pytest.MonkeyPatch,
+    reply_finish_reason: str | None,
+    expected_finish_reason: str | None,
+) -> None:
+    """Usage reasons `['tool_calls', None]` do not retain `'tool_calls'` or block reply fallback."""
+
+    class FinalStepFinishSession:
+        def __init__(self) -> None:
+            self._handlers: list[Callable[[Any], None]] = []
+
+        def on(self, handler: Callable[[Any], None]) -> Callable[[], None]:
+            self._handlers.append(handler)
+            return lambda: None
+
+        async def send_and_wait(self, _prompt: str, *, timeout: float = 60.0) -> Any:
+            _ = timeout
+            reply_data = (
+                SimpleNamespace(content="Done.", finish_reason=reply_finish_reason)
+                if reply_finish_reason is not None
+                else SimpleNamespace(content="Done.")
+            )
+            events = [
+                SimpleNamespace(
+                    type=SessionEventType.ASSISTANT_USAGE,
+                    data=AssistantUsageData(
+                        model="gpt-5.6-luna",
+                        input_tokens=100,
+                        output_tokens=20,
+                        cache_read_tokens=10,
+                        reasoning_tokens=5,
+                        finish_reason="tool_calls",
+                    ),
+                ),
+                SimpleNamespace(
+                    type=SessionEventType.TOOL_EXECUTION_START,
+                    data=ToolExecutionStartData(tool_call_id="call-1", tool_name="view"),
+                ),
+                SimpleNamespace(
+                    type=SessionEventType.ASSISTANT_USAGE,
+                    data=AssistantUsageData(
+                        model="gpt-5.6-luna",
+                        input_tokens=150,
+                        output_tokens=30,
+                        cache_read_tokens=40,
+                        reasoning_tokens=7,
+                        finish_reason=None,
+                    ),
+                ),
+                SimpleNamespace(
+                    type=SessionEventType.ASSISTANT_MESSAGE,
+                    data=reply_data,
+                ),
+            ]
+            for event in events:
+                for handler in list(self._handlers):
+                    handler(event)
+            return events[-1]
+
+        async def disconnect(self) -> None:
+            return None
+
+    class FakeCopilotClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeCopilotClient:
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+        async def create_session(self, **_kwargs: Any) -> FinalStepFinishSession:
+            return FinalStepFinishSession()
+
+    monkeypatch.setattr(copilot_default_mod, "CopilotClient", FakeCopilotClient)
+
+    provider = CopilotDefaultProvider(_make_config())
+    result = provider.execute(_make_request())
+
+    assert result.finish_reason == expected_finish_reason
+    assert result.tool_calls == ("view",)
+    assert result.usage == TokenUsage(
+        input_tokens=250,
+        output_tokens=50,
+        cached_tokens=50,
+        reasoning_tokens=12,
+    )
+
+
+@pytest.mark.parametrize("usage_event_type", [SessionEventType.ASSISTANT_USAGE, "assistant.usage"])
+def test_copilot_default_execute_parses_explicit_assistant_usage_with_only_output_tokens(
+    monkeypatch: pytest.MonkeyPatch,
+    usage_event_type: Any,
+) -> None:
+    """Explicit `assistant.usage` events with only `output_tokens` are parsed, not dropped."""
+
+    class OutputOnlyUsageSession:
+        def __init__(self) -> None:
+            self._handlers: list[Callable[[Any], None]] = []
+
+        def on(self, handler: Callable[[Any], None]) -> Callable[[], None]:
+            self._handlers.append(handler)
+            return lambda: None
+
+        async def send_and_wait(self, _prompt: str, *, timeout: float = 60.0) -> Any:
+            _ = timeout
+            usage_event = SimpleNamespace(
+                type=usage_event_type,
+                data=SimpleNamespace(output_tokens=12),
+            )
+            reply_event = SimpleNamespace(
+                type=SessionEventType.ASSISTANT_MESSAGE,
+                data=AssistantMessageData(content="Done.", message_id="msg-1", output_tokens=None),
+            )
+            for event in (usage_event, reply_event):
+                for handler in list(self._handlers):
+                    handler(event)
+            return reply_event
+
+        async def disconnect(self) -> None:
+            return None
+
+    class FakeCopilotClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeCopilotClient:
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+        async def create_session(self, **_kwargs: Any) -> OutputOnlyUsageSession:
+            return OutputOnlyUsageSession()
+
+    monkeypatch.setattr(copilot_default_mod, "CopilotClient", FakeCopilotClient)
+
+    provider = CopilotDefaultProvider(_make_config())
+    result = provider.execute(_make_request())
+
+    assert result.usage == TokenUsage(
+        input_tokens=None,
+        output_tokens=12,
+        cached_tokens=None,
+        reasoning_tokens=None,
+    )
+
+
+@pytest.mark.parametrize("usage_event_type", [SessionEventType.ASSISTANT_USAGE, "assistant.usage"])
+def test_copilot_default_execute_rejects_explicit_assistant_usage_with_negative_output_tokens(
+    monkeypatch: pytest.MonkeyPatch,
+    usage_event_type: Any,
+) -> None:
+    """Explicit `assistant.usage` events with only `output_tokens=-5` fail boundary validation."""
+
+    class NegativeOutputOnlyUsageSession:
+        def __init__(self) -> None:
+            self._handlers: list[Callable[[Any], None]] = []
+
+        def on(self, handler: Callable[[Any], None]) -> Callable[[], None]:
+            self._handlers.append(handler)
+            return lambda: None
+
+        async def send_and_wait(self, _prompt: str, *, timeout: float = 60.0) -> Any:
+            _ = timeout
+            usage_event = SimpleNamespace(
+                type=usage_event_type,
+                data=SimpleNamespace(output_tokens=-5),
+            )
+            reply_event = SimpleNamespace(
+                type=SessionEventType.ASSISTANT_MESSAGE,
+                data=AssistantMessageData(content="Done.", message_id="msg-1", output_tokens=None),
+            )
+            for event in (usage_event, reply_event):
+                for handler in list(self._handlers):
+                    handler(event)
+            return reply_event
+
+        async def disconnect(self) -> None:
+            return None
+
+    class FakeCopilotClient:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeCopilotClient:
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+        async def create_session(self, **_kwargs: Any) -> NegativeOutputOnlyUsageSession:
+            return NegativeOutputOnlyUsageSession()
 
     monkeypatch.setattr(copilot_default_mod, "CopilotClient", FakeCopilotClient)
 

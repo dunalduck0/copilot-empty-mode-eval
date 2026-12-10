@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final, cast
 
-from copilot import CopilotClient, PermissionHandler, SystemMessageConfig
+from copilot import CopilotClient, PermissionHandler, RuntimeConnection, SystemMessageConfig
 from copilot.session_events import (
     AssistantMessageData,
     AssistantUsageData,
@@ -96,6 +97,23 @@ def _looks_like_usage_payload(data: object) -> bool:
     ):
         return False
     return any(_has_field(data, field_name) for field_name in _USAGE_FIELD_NAMES)
+
+
+def _is_usage_event(event: object, data: object) -> bool:
+    if isinstance(data, AssistantUsageData):
+        return True
+    if _is_record(event):
+        event_type = _read_field(event, "type")
+        if event_type in (SessionEventType.ASSISTANT_USAGE, "assistant.usage"):
+            return True
+        if event_type in (
+            SessionEventType.ASSISTANT_MESSAGE,
+            "assistant.message",
+            SessionEventType.USER_MESSAGE,
+            "user.message",
+        ):
+            return False
+    return _looks_like_usage_payload(data)
 
 
 def _is_assistant_message_event(event: object, data: object) -> bool:
@@ -237,8 +255,7 @@ def _extract_usage_and_finish_reason(
         total_output = _add_optional_int(total_output, parsed_usage.output_tokens)
         total_cached = _add_optional_int(total_cached, parsed_usage.cached_tokens)
         total_reasoning = _add_optional_int(total_reasoning, parsed_usage.reasoning_tokens)
-        if parsed_finish is not None:
-            finish_reason = parsed_finish
+        finish_reason = parsed_finish
 
     message_sources: list[object] = []
     if reply_event is not None:
@@ -307,50 +324,56 @@ class CopilotDefaultProvider:
             if _is_tool_execution_start_event(event, data):
                 tool_start_payloads.append(data)
                 return
-            if _looks_like_usage_payload(data):
+            if _is_usage_event(event, data):
                 usage_payloads.append(data)
             elif _is_assistant_message_event(event, data):
                 message_payloads.append(data)
 
-        # Default agentic mode ("coding-agent", never "empty") on Copilot's built-in endpoint.
-        client: Any = CopilotClient(
-            mode="coding-agent",
-            github={"use_logged_in_user": True},
-        )
-        async with client:
-            # Built-in CAPI endpoint only: never configure inference.providers (no BYOK),
-            # never pass an empty ToolSet(), and never replace Copilot's default system prompt.
-            session_kwargs: dict[str, Any] = {
-                "model": self._config.copilot_model,
-                "github": {"capi": {"enabled": True}},
-                "permissions": {"on_request": _APPROVE_ALL_PERMISSIONS},
-                "inference": {
-                    "reasoning_effort": request.reasoning_effort,
-                    "context_tier": request.context_tier,
-                },
-            }
-            if request.system_prompt is not None:
-                system_message: SystemMessageConfig = {
-                    "mode": "append",
-                    "content": request.system_prompt,
+        with tempfile.TemporaryDirectory(prefix="empty_mode_eval_default_") as base_dir:
+            # Default agentic mode ("coding-agent", never "empty") on Copilot's built-in endpoint,
+            # isolating session-state storage in a temporary base_directory while preserving the
+            # workspace working directory for built-in tools.
+            client: Any = CopilotClient(
+                mode="coding-agent",
+                github={"use_logged_in_user": True},
+                runtime=RuntimeConnection.for_default(base_directory=base_dir),
+            )
+            async with client:
+                # Built-in CAPI endpoint only: never configure inference.providers (no BYOK),
+                # never pass an empty ToolSet(), and never replace Copilot's default system prompt.
+                session_kwargs: dict[str, Any] = {
+                    "model": self._config.copilot_model,
+                    "github": {"capi": {"enabled": True}},
+                    "permissions": {"on_request": _APPROVE_ALL_PERMISSIONS},
+                    "inference": {
+                        "reasoning_effort": request.reasoning_effort,
+                        "context_tier": request.context_tier,
+                    },
                 }
-                session_kwargs["system_message"] = system_message
+                if request.system_prompt is not None:
+                    system_message: SystemMessageConfig = {
+                        "mode": "append",
+                        "content": request.system_prompt,
+                    }
+                    session_kwargs["system_message"] = system_message
 
-            session: Any = await _maybe_await(client.create_session(**session_kwargs))
-            unsubscribe = session.on(on_event) if callable(getattr(session, "on", None)) else None
-            try:
-                reply_event = await _maybe_await(
-                    session.send_and_wait(
-                        request.prompt,
-                        timeout=self._config.timeout_seconds,
-                    )
+                session: Any = await _maybe_await(client.create_session(**session_kwargs))
+                unsubscribe = (
+                    session.on(on_event) if callable(getattr(session, "on", None)) else None
                 )
-            finally:
-                if callable(unsubscribe):
-                    unsubscribe()
-                disconnect_fn = getattr(session, "disconnect", None)
-                if callable(disconnect_fn):
-                    await _maybe_await(disconnect_fn())
+                try:
+                    reply_event = await _maybe_await(
+                        session.send_and_wait(
+                            request.prompt,
+                            timeout=self._config.timeout_seconds,
+                        )
+                    )
+                finally:
+                    if callable(unsubscribe):
+                        unsubscribe()
+                    disconnect_fn = getattr(session, "disconnect", None)
+                    if callable(disconnect_fn):
+                        await _maybe_await(disconnect_fn())
 
         return (
             reply_event,
