@@ -22,8 +22,9 @@ LEGACY_REPO_HOOK_PATH = REPO_ROOT / ".github" / "hooks" / "planning-end-hook.jso
 LEGACY_SKILL_DIRS = (
     REPO_ROOT / ".github" / "skills" / "start-repo",
     REPO_ROOT / ".github" / "skills" / "plan-feature",
+    REPO_ROOT / ".github" / "skills" / "implement-plan",
 )
-IMPLEMENT_PLAN_SKILL_PATH = REPO_ROOT / ".github" / "skills" / "implement-plan" / "SKILL.md"
+IMPLEMENT_FEATURE_AGENT_PATH = REPO_ROOT / ".github" / "agents" / "implement-feature.agent.md"
 AGENTS_DIR = REPO_ROOT / ".github" / "agents"
 VALIDATOR_SCRIPT_PATH = (
     REPO_ROOT / ".github" / "hooks" / "scripts" / "validate_planning_handoff.py"
@@ -288,9 +289,9 @@ class PlanningEndHookTests(unittest.TestCase):
                 f"Legacy skill directory should be removed: {legacy_dir}",
             )
 
-        # implement-plan skill remains and points to the custom agents.
-        self.assertTrue(IMPLEMENT_PLAN_SKILL_PATH.is_file())
-        impl_text = IMPLEMENT_PLAN_SKILL_PATH.read_text(encoding="utf-8")
+        # implement-feature custom agent exists and points to the planning custom agents.
+        self.assertTrue(IMPLEMENT_FEATURE_AGENT_PATH.is_file())
+        impl_text = IMPLEMENT_FEATURE_AGENT_PATH.read_text(encoding="utf-8")
         self.assertIn("custom agent", impl_text)
 
         for agent_name in ("start-repo", "plan-feature"):
