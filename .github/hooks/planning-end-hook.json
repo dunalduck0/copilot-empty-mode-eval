@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "agentStop": [
+      {
+        "type": "command",
+        "bash": "command -v python3 >/dev/null 2>&1 && exec python3 .github/hooks/scripts/validate_planning_handoff.py || exec python .github/hooks/scripts/validate_planning_handoff.py",
+        "powershell": "python .github/hooks/scripts/validate_planning_handoff.py",
+        "timeoutSec": 15
+      }
+    ]
+  }
+}
