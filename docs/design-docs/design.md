@@ -1,6 +1,6 @@
 # Empty-mode vs. direct Azure deployment vs. Copilot default mode evaluation design
 
-Owner: Mei (@dunalduck0)   Status: implemented and enforced (M-01..M-07)
+Owner: Mei (@dunalduck0)
 
 ## Purpose and scope
 
@@ -66,7 +66,7 @@ tests/
     invalid/
 ```
 
-`pyproject.toml`, `uv.lock`, `.gitignore`, and `.github/workflows/ci.yml` were created in `M-01`–`M-04` and are maintained by `M-05`–`M-07` in `docs/exec-plans/active/plan.md`.
+`pyproject.toml`, `uv.lock`, `.gitignore`, and `.github/workflows/ci.yml` are maintained alongside the implementation milestones in `docs/exec-plans/active/plan.md`.
 
 ## Component diagram
 
@@ -122,7 +122,7 @@ Every node in the diagram above uses the exact `Component` name from the unified
 | `A-04` | **Strict consumed-only `TokenUsage`, tool-call observability, and boundary parsing:** `TokenUsage` contains only actual consumed tokens (`input_tokens`, `output_tokens`, `cached_tokens`, `reasoning_tokens`), never configuration or limit fields. Missing telemetry fields remain `None` (never coerced to `0`), and negative, boolean, or malformed token counts raise typed errors (`ValueError` / `ProviderError`). `ExecutionResult.tool_calls` holds only immutable non-blank observed tool names (`tuple[str, ...]`) and rejects blank or non-string entries with `ValueError`. | Unit tests in `tests/unit/test_contracts.py`, `tests/unit/test_direct_responses.py`, `tests/unit/test_copilot_empty.py`, and `tests/unit/test_copilot_default.py`. |
 | `A-05` | **Redaction and opt-in `--live` execution:** `EMPTY_MODE_EVAL_AZURE_BASE_URL`, `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT`, and credential material never appear in `repr(RuntimeConfig)`, `ConfigurationError`, `ProviderError`, or stdout output across all three providers and `cli`. `empty-mode-eval compare` performs zero live network or SDK calls unless `--live` is explicitly passed. | Unit tests in `tests/unit/test_config.py`, `tests/unit/test_direct_responses.py`, `tests/unit/test_copilot_empty.py`, `tests/unit/test_copilot_default.py`, and `tests/unit/test_cli.py`. |
 
-The v1 5-component checks (`tools/architecture_lint.py`, `tests/architecture/test_architecture.py`, and `.github/workflows/ci.yml`) were built first in `M-01` and run through `M-04`. Expanding those checks to the 6-component 3-way rules (`A-01`..`A-05` and `C-01`..`C-06`) starts first in `M-05` and must run repeatedly on every subsequent milestone (`M-05` through `M-07`), every pull request, and in the repository gate (`uv run empty-mode-eval check`). `design.md` describes intent only and is not enforcement.
+Enforcement of the 6-component 3-way rules (`A-01`..`A-05` and `C-01`..`C-06`) comes from `tools/architecture_lint.py`, `tests/architecture/test_architecture.py`, and `.github/workflows/ci.yml`, built and evolved before application components and run repeatedly on every milestone, every pull request, and in the repository gate (`uv run empty-mode-eval check`). `design.md` describes target intent only and is not enforcement; see `docs/exec-plans/active/plan.md` for current execution and enforcement status.
 
 ## Configuration and local environment handling
 
