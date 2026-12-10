@@ -52,12 +52,10 @@ def _is_abs(raw: str) -> bool:
 
 
 def _is_under(path: Path, bases: tuple[Path, ...], *, strict: bool = True) -> bool:
-    candidates = (Path(_norm(path)), Path(os.path.normcase(os.path.abspath(str(path)))))
-    base_norms = tuple(Path(_norm(b)) for b in bases) + tuple(
-        Path(os.path.normcase(os.path.abspath(str(b)))) for b in bases
-    )
+    candidate = Path(_norm(path))
+    base_norms = tuple(Path(_norm(b)) for b in bases)
     return any(
-        (c != b if strict else True) and c.is_relative_to(b) for c in candidates for b in base_norms
+        (candidate != b if strict else True) and candidate.is_relative_to(b) for b in base_norms
     )
 
 
