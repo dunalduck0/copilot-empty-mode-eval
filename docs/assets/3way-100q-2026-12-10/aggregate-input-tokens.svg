@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 420" width="920" height="420" role="img" aria-label="Aggregate Input Tokens: Uncached vs. Cached (100 Questions)">
+  <defs>
+    <style>
+      .title { font: 700 17px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1f2328; }
+      .subtitle { font: 400 12.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #57606a; }
+      .legend { font: 600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #24292f; }
+      .axis-label { font: 600 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #57606a; }
+      .tick { font: 400 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #57606a; }
+      .cat { font: 600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1f2328; }
+      .val { font: 600 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1f2328; }
+      .val-zero { font: 500 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #8c959f; }
+      .footnote { font: 400 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #57606a; }
+    </style>
+  </defs>
+  <rect x="0.5" y="0.5" width="919" height="419" rx="10" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+  <text x="28" y="34" class="title">Aggregate Input Tokens: Uncached vs. Cached (100 Questions)</text>
+  <text x="28" y="54" class="subtitle">Total consumed input tokens in thousands — copilot_default hits prompt caching (77.6%) yet still uses 85.5x more uncached tokens</text>
+  <rect x="28" y="65" width="12" height="12" rx="2.5" fill="#2563eb"/>
+  <text x="46" y="75" class="legend">direct_responses</text>
+  <rect x="190.4" y="65" width="12" height="12" rx="2.5" fill="#10b981"/>
+  <text x="208.4" y="75" class="legend">copilot_empty</text>
+  <rect x="330.6" y="65" width="12" height="12" rx="2.5" fill="#f59e0b"/>
+  <text x="348.6" y="75" class="legend">copilot_default</text>
+  <line x1="86" y1="356.0" x2="892" y2="356.0" stroke="#8c959f" stroke-width="1.2"/>
+  <text x="76" y="360.0" text-anchor="end" class="tick">0</text>
+  <line x1="86" y1="306.0" x2="892" y2="306.0" stroke="#eaeef2" stroke-width="1"/>
+  <text x="76" y="310.0" text-anchor="end" class="tick">500k</text>
+  <line x1="86" y1="256.0" x2="892" y2="256.0" stroke="#eaeef2" stroke-width="1"/>
+  <text x="76" y="260.0" text-anchor="end" class="tick">1,000k</text>
+  <line x1="86" y1="206.0" x2="892" y2="206.0" stroke="#eaeef2" stroke-width="1"/>
+  <text x="76" y="210.0" text-anchor="end" class="tick">1,500k</text>
+  <line x1="86" y1="156.0" x2="892" y2="156.0" stroke="#eaeef2" stroke-width="1"/>
+  <text x="76" y="160.0" text-anchor="end" class="tick">2,000k</text>
+  <line x1="86" y1="106.0" x2="892" y2="106.0" stroke="#eaeef2" stroke-width="1"/>
+  <text x="76" y="110.0" text-anchor="end" class="tick">2,500k</text>
+  <text x="22" y="231.0" text-anchor="middle" class="axis-label" transform="rotate(-90 22 231.0)">Tokens (Thousands)</text>
+  <rect x="175.5" y="353.5" width="64" height="2.5" rx="3" fill="#2563eb"/>
+  <text x="207.5" y="347.5" text-anchor="middle" class="val">7.75k</text>
+  <rect x="255.5" y="353.5" width="64" height="2.5" rx="3" fill="#10b981"/>
+  <text x="287.5" y="347.5" text-anchor="middle" class="val">10.3k</text>
+  <rect x="335.5" y="289.7" width="64" height="66.3" rx="3" fill="#f59e0b"/>
+  <text x="367.5" y="283.7" text-anchor="middle" class="val">662.8k</text>
+  <text x="287.5" y="378" text-anchor="middle" class="cat">Uncached Input Tokens</text>
+  <rect x="578.5" y="354.8" width="64" height="1.2" fill="#2563eb" opacity="0.35"/>
+  <text x="610.5" y="350.0" text-anchor="middle" class="val-zero">0</text>
+  <rect x="658.5" y="354.8" width="64" height="1.2" fill="#10b981" opacity="0.35"/>
+  <text x="690.5" y="350.0" text-anchor="middle" class="val-zero">0</text>
+  <rect x="738.5" y="126.5" width="64" height="229.5" rx="3" fill="#f59e0b"/>
+  <text x="770.5" y="120.5" text-anchor="middle" class="val">2,294.6k</text>
+  <text x="690.5" y="378" text-anchor="middle" class="cat">Cached Input Tokens</text>
+</svg>
