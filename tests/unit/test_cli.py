@@ -47,7 +47,9 @@ def _set_valid_env(monkeypatch: pytest.MonkeyPatch, **overrides: str) -> dict[st
     return values
 
 
-def test_build_parser_exposes_validate_config_compare_and_check_subcommands() -> None:
+def test_build_parser_exposes_validate_config_compare_and_check_subcommands(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     """`build_parser()` returns an `ArgumentParser` with `C-06` 3-way subcommands and flags."""
     parser = build_parser()
     assert isinstance(parser, argparse.ArgumentParser)
@@ -68,7 +70,12 @@ def test_build_parser_exposes_validate_config_compare_and_check_subcommands() ->
     assert ns_compare_defaults.prompt is None
     assert ns_compare_defaults.system_prompt is None
     assert ns_compare_defaults.repetitions == 1
-    assert ns_compare_defaults.live is False
+    assert set(vars(ns_compare_defaults)) == {
+        "command",
+        "prompt",
+        "system_prompt",
+        "repetitions",
+    }
 
     ns_compare_custom = parser.parse_args(
         [
@@ -79,14 +86,21 @@ def test_build_parser_exposes_validate_config_compare_and_check_subcommands() ->
             "Be concise.",
             "--repetitions",
             "3",
-            "--live",
         ]
     )
     assert ns_compare_custom.command == "compare"
     assert ns_compare_custom.prompt == "Explain recursion in one sentence."
     assert ns_compare_custom.system_prompt == "Be concise."
     assert ns_compare_custom.repetitions == 3
-    assert ns_compare_custom.live is True
+
+    with pytest.raises(SystemExit) as help_exc:
+        parser.parse_args(["compare", "--help"])
+    assert help_exc.value.code == 0
+    help_output = capsys.readouterr().out
+    assert "--prompt" in help_output
+    assert "--system-prompt" in help_output
+    assert "--repetitions" in help_output
+    assert "--live" not in help_output
 
     ns_check = parser.parse_args(["check"])
     assert ns_check.command == "check"
@@ -139,11 +153,21 @@ def test_validate_config_returns_nonzero_with_redacted_stderr_on_invalid_config(
     assert captured.out == ""
 
 
-def test_compare_without_live_flag_exits_two_and_invokes_none_of_the_three_providers(
+@pytest.mark.parametrize(
+    ("argv", "expected_flag"),
+    [
+        (["compare", "--live"], "--live"),
+        (["compare", "--live", "--repetitions", "1"], "--live"),
+        (["compare", "--unknown-flag"], "--unknown-flag"),
+    ],
+)
+def test_compare_rejects_unrecognized_flags_before_loading_config_or_providers(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    expected_flag: str,
 ) -> None:
-    """`compare` without `--live` exits `2` before loading config or any provider (`A-05`)."""
+    """`compare` rejects unrecognized flags (including removed `--live`) with exit code `2`."""
     load_called = False
     direct_called = False
     copilot_empty_called = False
@@ -152,7 +176,7 @@ def test_compare_without_live_flag_exits_two_and_invokes_none_of_the_three_provi
     def fail_load_config(*args: Any, **kwargs: Any) -> RuntimeConfig:
         nonlocal load_called
         load_called = True
-        raise AssertionError("load_config must not be called when --live is omitted")
+        raise AssertionError("load_config must not be called on unrecognized flags")
 
     class FailDirectProvider:
         def __init__(self, config: RuntimeConfig) -> None:
@@ -174,11 +198,11 @@ def test_compare_without_live_flag_exits_two_and_invokes_none_of_the_three_provi
     monkeypatch.setattr("empty_mode_eval.cli.CopilotEmptyProvider", FailCopilotEmptyProvider)
     monkeypatch.setattr("empty_mode_eval.cli.CopilotDefaultProvider", FailCopilotDefaultProvider)
 
-    exit_code = main(["compare", "--repetitions", "1"])
+    exit_code = main(argv)
     captured = capsys.readouterr()
 
     assert exit_code == 2
-    assert "--live" in captured.err
+    assert expected_flag in captured.err
     assert not load_called
     assert not direct_called
     assert not copilot_empty_called
@@ -189,10 +213,10 @@ def test_compare_without_live_flag_exits_two_and_invokes_none_of_the_three_provi
 @pytest.mark.parametrize(
     "argv",
     [
-        ["compare", "--live", "--repetitions", "0"],
-        ["compare", "--live", "--repetitions", "-1"],
-        ["compare", "--live", "--prompt", ""],
-        ["compare", "--live", "--prompt", "   \t  "],
+        ["compare", "--repetitions", "0"],
+        ["compare", "--repetitions", "-1"],
+        ["compare", "--prompt", ""],
+        ["compare", "--prompt", "   \t  "],
     ],
 )
 def test_compare_rejects_non_positive_repetitions_and_blank_prompt_before_invoking_providers(
@@ -201,13 +225,20 @@ def test_compare_rejects_non_positive_repetitions_and_blank_prompt_before_invoki
     argv: list[str],
 ) -> None:
     """`compare` rejects `--repetitions < 1` and blank `--prompt` with exit code `2` (`C-06`)."""
+    load_called = False
     provider_constructed = False
+
+    def fail_load_config(*args: Any, **kwargs: Any) -> RuntimeConfig:
+        nonlocal load_called
+        load_called = True
+        raise AssertionError("load_config must not be called on invalid compare arguments")
 
     class FailProvider:
         def __init__(self, config: RuntimeConfig) -> None:
             nonlocal provider_constructed
             provider_constructed = True
 
+    monkeypatch.setattr("empty_mode_eval.cli.load_config", fail_load_config)
     monkeypatch.setattr("empty_mode_eval.cli.DirectResponsesProvider", FailProvider)
     monkeypatch.setattr("empty_mode_eval.cli.CopilotEmptyProvider", FailProvider)
     monkeypatch.setattr("empty_mode_eval.cli.CopilotDefaultProvider", FailProvider)
@@ -217,15 +248,16 @@ def test_compare_rejects_non_positive_repetitions_and_blank_prompt_before_invoki
 
     assert exit_code == 2
     assert captured.err != ""
+    assert not load_called
     assert not provider_constructed
     assert captured.out == ""
 
 
-def test_compare_live_executes_all_three_providers_and_prints_side_by_side_stdout(
+def test_compare_executes_all_three_providers_and_prints_side_by_side_stdout(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """`compare --live` runs all 3 providers sequentially and prints 3-way stdout (`C-06`)."""
+    """`compare` runs all 3 providers sequentially and prints 3-way stdout (`C-06`)."""
     _set_valid_env(monkeypatch)
     call_order: list[tuple[str, ExecutionRequest]] = []
 
@@ -299,7 +331,6 @@ def test_compare_live_executes_all_three_providers_and_prints_side_by_side_stdou
     exit_code = main(
         [
             "compare",
-            "--live",
             "--repetitions",
             "2",
             "--system-prompt",
@@ -360,7 +391,7 @@ def test_compare_live_executes_all_three_providers_and_prints_side_by_side_stdou
     assert SYNTHETIC_DEPLOYMENT_MARKER not in stdout
 
 
-def test_compare_live_preserves_public_urls_in_responses_while_redacting_secrets(
+def test_compare_preserves_public_urls_in_responses_while_redacting_secrets(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -427,7 +458,7 @@ def test_compare_live_preserves_public_urls_in_responses_while_redacting_secrets
     monkeypatch.setattr("empty_mode_eval.cli.CopilotEmptyProvider", FakeCopilotEmptyProvider)
     monkeypatch.setattr("empty_mode_eval.cli.CopilotDefaultProvider", FakeCopilotDefaultProvider)
 
-    exit_code = main(["compare", "--live", "--prompt", "Return docs URL JSON"])
+    exit_code = main(["compare", "--prompt", "Return docs URL JSON"])
     captured = capsys.readouterr()
 
     assert exit_code == 0
@@ -442,20 +473,31 @@ def test_compare_live_preserves_public_urls_in_responses_while_redacting_secrets
     assert "eyJ-secret-cli-token-marker" not in captured.out
 
 
-def test_compare_live_handles_configuration_error_with_redacted_stderr(
+def test_compare_handles_configuration_error_with_redacted_stderr(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """`compare --live` returns `1` with redacted stderr when configuration parity fails."""
+    """`compare` returns `1` with redacted stderr when configuration parity fails."""
     _set_valid_env(
         monkeypatch,
         **{ENV_COPILOT_MODEL: "mismatched-copilot-model"},
     )
+    provider_constructed = False
 
-    exit_code = main(["compare", "--live", "--prompt", "Hello world"])
+    class FailProvider:
+        def __init__(self, config: RuntimeConfig) -> None:
+            nonlocal provider_constructed
+            provider_constructed = True
+
+    monkeypatch.setattr("empty_mode_eval.cli.DirectResponsesProvider", FailProvider)
+    monkeypatch.setattr("empty_mode_eval.cli.CopilotEmptyProvider", FailProvider)
+    monkeypatch.setattr("empty_mode_eval.cli.CopilotDefaultProvider", FailProvider)
+
+    exit_code = main(["compare", "--prompt", "Hello world"])
     captured = capsys.readouterr()
 
     assert exit_code == 1
+    assert not provider_constructed
     assert captured.out == ""
     assert ENV_AZURE_DEPLOYMENT in captured.err
     assert ENV_COPILOT_MODEL in captured.err
@@ -473,12 +515,12 @@ def test_compare_live_handles_configuration_error_with_redacted_stderr(
         "CopilotDefaultProvider",
     ],
 )
-def test_compare_live_handles_provider_errors_from_any_arm_with_redacted_stderr(
+def test_compare_handles_provider_errors_from_any_arm_with_redacted_stderr(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     failing_provider_attr: str,
 ) -> None:
-    """`compare --live` returns `1` and redacts sensitive markers on `ProviderError` (`A-05`)."""
+    """`compare` returns `1` and redacts sensitive markers on `ProviderError` (`A-05`)."""
     _set_valid_env(monkeypatch)
 
     class OkProvider:
@@ -511,7 +553,7 @@ def test_compare_live_handles_provider_errors_from_any_arm_with_redacted_stderr(
         provider_cls: type[Any] = FailingProvider if attr == failing_provider_attr else OkProvider
         monkeypatch.setattr(f"empty_mode_eval.cli.{attr}", provider_cls)
 
-    exit_code = main(["compare", "--live", "--prompt", "Hello world"])
+    exit_code = main(["compare", "--prompt", "Hello world"])
     captured = capsys.readouterr()
 
     assert exit_code == 1
