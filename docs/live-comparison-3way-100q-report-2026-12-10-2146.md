@@ -71,7 +71,7 @@ flowchart LR
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Wall-Clock Latency Percentiles Across All 3 Arms (Blue=Direct, Green=Empty, Amber=Default; Lower is Better)"
+  title "Latency Percentiles (ms)"
   x-axis ["D p50", "E p50", "F p50", "D Mean", "E Mean", "F Mean", "D p90", "E p90", "F p90", "D p95", "E p95", "F p95"]
   y-axis "Milliseconds (ms)" 0 --> 10500
   bar [4315, 0, 0, 4958, 0, 0, 7393, 0, 0, 8408, 0, 0]
@@ -82,7 +82,7 @@ xychart-beta
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Wall-Clock Tail Latency Range: Min / p50 / p95 / Max (Blue=Direct, Green=Empty, Amber=Default; Seconds)"
+  title "Latency Range: Min / p50 / p95 / Max (s)"
   x-axis ["D Min", "E Min", "F Min", "D p50", "E p50", "F p50", "D p95", "E p95", "F p95", "D Max", "E Max", "F Max"]
   y-axis "Seconds (s)" 0 --> 75
   bar [3.13, 0, 0, 4.32, 0, 0, 8.41, 0, 0, 12.92, 0, 0]
@@ -93,7 +93,7 @@ xychart-beta
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Aggregate Input Tokens: Uncached vs. Cached (Blue=Direct, Green=Empty, Amber=Default; Thousands)"
+  title "Input Tokens: Uncached vs. Cached (k)"
   x-axis ["Direct Uncached", "Direct Cached", "Empty Uncached", "Empty Cached", "Default Uncached", "Default Cached"]
   y-axis "Tokens (Thousands)" 0 --> 2500
   bar [7.75, 0, 0, 0, 0, 0]
@@ -120,7 +120,7 @@ xychart-beta
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Median Latency (p50 elapsed_ms) by Category (Blue=Direct, Green=Empty, Amber=Default)"
+  title "Median Latency (p50) by Category (ms)"
   x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
   y-axis "Median Latency p50 (ms)" 0 --> 7200
   bar [4095, 0, 0, 5743, 0, 0, 5679, 0, 0, 4730, 0, 0, 6520, 0, 0, 3571, 0, 0, 3704, 0, 0]
@@ -131,7 +131,7 @@ xychart-beta
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "p95 Latency (elapsed_ms) by Category (Blue=Direct, Green=Empty, Amber=Default)"
+  title "p95 Latency by Category (ms)"
   x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
   y-axis "p95 Latency (ms)" 0 --> 60000
   bar [5344, 0, 0, 11045, 0, 0, 8481, 0, 0, 6801, 0, 0, 8878, 0, 0, 3833, 0, 0, 5131, 0, 0]
@@ -142,7 +142,7 @@ xychart-beta
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Mean Input Tokens by Category: All 3 Arms (Blue=Direct, Green=Empty, Amber=Default; Thousands)"
+  title "Mean Input Tokens by Category (k)"
   x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
   y-axis "Mean Input Tokens (Thousands)" 0 --> 115
   bar [0.07, 0, 0, 0.08, 0, 0, 0.08, 0, 0, 0.07, 0, 0, 0.07, 0, 0, 0.11, 0, 0, 0.07, 0, 0]
@@ -153,7 +153,7 @@ xychart-beta
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981"}}}}%%
 xychart-beta
-  title "Mean Input Tokens by Category: 1-Round Parity Zoom (Blue=Direct, Green=Empty; Constant +26 Delta)"
+  title "Mean Input Tokens: Direct vs. Empty"
   x-axis ["Prb D", "Prb E", "Code D", "Code E", "Dbg D", "Dbg E", "Math D", "Math E", "Dsn D", "Dsn E", "Ext D", "Ext E", "Fact D", "Fact E"]
   y-axis "Mean Input Tokens" 0 --> 160
   bar [68.4, 0, 77, 0, 78.7, 0, 74.1, 0, 68.9, 0, 113.5, 0, 72.7, 0]
@@ -163,7 +163,7 @@ xychart-beta
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Mean Cached Tokens by Category (Blue=Direct, Green=Empty, Amber=Default; Thousands)"
+  title "Mean Cached Tokens by Category (k)"
   x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
   y-axis "Mean Cached Tokens (Thousands)" 0 --> 100
   bar [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
@@ -174,7 +174,7 @@ xychart-beta
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Mean Output Tokens by Category (Blue=Direct, Green=Empty, Amber=Default)"
+  title "Mean Output Tokens by Category"
   x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
   y-axis "Mean Output Tokens" 0 --> 1150
   bar [79.2, 0, 0, 489.5, 0, 0, 395.9, 0, 0, 263.1, 0, 0, 442.2, 0, 0, 52.9, 0, 0, 82.5, 0, 0]
@@ -185,7 +185,7 @@ xychart-beta
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Mean Reasoning Tokens by Category (Blue=Direct, Green=Empty, Amber=Default)"
+  title "Mean Reasoning Tokens by Category"
   x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
   y-axis "Mean Reasoning Tokens" 0 --> 300
   bar [41.8, 0, 0, 251.2, 0, 0, 180.1, 0, 0, 124.6, 0, 0, 95.2, 0, 0, 18.8, 0, 0, 8.8, 0, 0]
@@ -196,7 +196,7 @@ xychart-beta
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Tool-Call Invocation Rate (%) by Category (Blue=Direct 0%, Green=Empty 0%, Amber=Default)"
+  title "Tool-Call Rate by Category (%)"
   x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
   y-axis "Questions Invoking >=1 Tool (%)" 0 --> 100
   bar [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
@@ -207,7 +207,7 @@ xychart-beta
 ```mermaid
 %%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#f59e0b"}}}}%%
 xychart-beta
-  title "Copilot Default Observed Tool-Call Counts by Tool Name (Amber=Default; 123 Total Across 25/100 Qs)"
+  title "Copilot Default Tool Calls by Tool"
   x-axis ["view", "powershell", "glob", "rg", "apply_patch"]
   y-axis "Tool Invocations (Count)" 0 --> 70
   bar [63, 30, 12, 10, 8]
