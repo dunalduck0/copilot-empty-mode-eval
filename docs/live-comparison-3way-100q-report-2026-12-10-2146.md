@@ -87,7 +87,15 @@ flowchart LR
 
 ![Median Wall-Clock Latency (p50) by Category](assets/3way-100q-2026-12-10/category-latency-p50.svg)
 
-> **Why `copilot_default` has the lowest `p50` latency on `debugging` despite `~5.4k` uncached input tokens:** Across all 12 `debugging` prompts (`0/12` tool calls on all 3 arms), `direct_responses` averaged `78.7` uncached input tokens and `395.9` output (`180.1` reasoning) tokens (`5679 ms` p50), `copilot_empty` averaged `104.7` uncached input tokens and `300.4` output (`142.0` reasoning) tokens (`5166 ms` p50), and `copilot_default` averaged `5,382.8` uncached input tokens (`+8,646` cached) with only `218.1` output (`63.8` reasoning) tokens (`4785 ms` p50). Even after `61.6%` prefix caching (`8,646` cached tokens/call), `copilot_default` still prefills **`68.4x`** more uncached input tokens than `direct_responses` (`51.4x` more than `copilot_empty`) — yet still finishes faster on `debugging` because GPU prefill of ~5.4k tokens runs in parallel in a fraction of a second, while decoding ~`80`–`180` fewer sequential output/reasoning tokens saves roughly a full second.
+#### Why `copilot_default` is fastest on `debugging` (`0/12` tool calls on all 3 arms)
+
+| Arm | Mean Uncached In | Mean Cached In | Mean Output (Reasoning) | `p50` Latency |
+|---|---:|---:|---:|---:|
+| `direct_responses` | `78.7` | `0` | `395.9` (`180.1`) | `5,679 ms` |
+| `copilot_empty` | `104.7` | `0` | `300.4` (`142.0`) | `5,166 ms` |
+| `copilot_default` | `5,382.8` | `8,646` (`61.6%`) | `218.1` (`63.8`) | `4,785 ms` |
+
+> Even after `61.6%` prefix caching, `copilot_default` still prefills **`68.4x`** more uncached input tokens than `direct_responses` (`51.4x` vs. `copilot_empty`) — yet finishes faster because parallel GPU prefill of ~5.4k tokens takes a fraction of a second, while decoding ~`80`–`180` fewer sequential output/reasoning tokens saves roughly a full second.
 
 ![Tail Wall-Clock Latency (p95) by Category](assets/3way-100q-2026-12-10/category-latency-p95.svg)
 
