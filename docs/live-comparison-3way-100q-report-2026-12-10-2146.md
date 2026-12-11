@@ -8,19 +8,19 @@ Owner: Mei (@dunalduck0) | Date: 2026-12-10 | Scope: 100 questions (300 live cal
 - **Positive tool-use control verified — and real risk of agentic side effects exposed:** On the 25 workspace/disk probes (`Q001`–`Q025`), `copilot_default` invoked built-in tools on **`21/25` probes (`84.0%`, `28` tool calls)**—reading repository files, git state, and process environment variables, and **physically creating `tool_probe_write_test.txt` on disk (`Q024`)** (immediately verified and deleted). On the 75 pure eval prompts, `copilot_default` also spontaneously launched multi-step coding-agent loops on **`4/13` `algorithms_coding` questions (`Q027`, `Q031`, `Q033`, `Q036`; `95` tool calls total)**, mutating `src/empty_mode_eval/__init__.py` (+91 lines) and creating `lru_cache.py` on disk (reverted post-run). Across all 100 questions, `copilot_default` executed **`123` tool calls across `25/100` questions**, while both `direct_responses` and `copilot_empty` executed **`0` tool calls, leaked `0` files/canaries/env vars, and caused `0` disk mutations (`25/25` isolation PASS)**.
 - **Tiny `+26` `input_tokens` overhead in `copilot_empty` vs. `381.4x` overhead in `copilot_default`:** `copilot_empty` (`CopilotClient(mode="empty")` + session-level `system_message={"mode": "replace", ...}` + empty `ToolSet()`) added an **exact constant `+26` input tokens on `100/100` questions** (`10,353` vs. `7,753` on `direct_responses`, solely from Copilot's prepended `<current_datetime>` tag). By contrast, `copilot_default` consumed **`2,957,357` total input tokens** (`381.4x` direct, `285.7x` empty; minimum `14,007` on a 1-turn call and up to `404,559` on a 29-tool coding loop) from Copilot's default coding-agent system prompt (~`6,547` local-counted tokens), built-in tool schemas (~`8,664` local-counted tokens), and multi-turn tool outputs.
 - **Why `cached_tokens` is `0` on `direct_responses`/`copilot_empty` but `2,294,547` (`77.6%`) on `copilot_default`:** Prompt caching requires a shared prefix of `>= 1,024` tokens. All 100 benchmark prompts are only `54`–`172` tokens long, so `direct_responses` and `copilot_empty` stayed below the caching threshold (`0` cached tokens on `100/100` calls). Conversely, `copilot_default`'s large static default system prompt + tool definitions prefix exceeds `1,024` tokens on every call, yielding `>= 8,646` cached tokens on `100/100` calls (`2,294,547` total cached). Even excluding cached tokens, `copilot_default` still consumed **`662,810` uncached input tokens** (`85.5x` direct, `64.0x` empty).
-- **Concise 1-round outputs and lowest median/mean latency in `copilot_empty`:** `copilot_empty` used `-21.0%` fewer output tokens (`18,586` vs. `23,527`) and `-20.7%` fewer reasoning tokens (`7,596` vs. `9,574`) than `direct_responses`, while `copilot_default` produced `+22.9%` more output tokens (`28,907`) due to multi-turn tool calls. At wall-clock latency, `copilot_empty` led on `p50`, `mean`, and `p90` (`4032 ms` p50 / `4526 ms` mean / `8935 ms` p95 / `14554 ms` max), `direct_responses` had the tightest `p95` and `max` (`4315 ms` p50 / `4958 ms` mean / `8408 ms` p95 / `12920 ms` max), and `copilot_default` was slowest across every percentile (`5108 ms` p50 / `7082 ms` mean / `9509 ms` p95 / `70279 ms` max) — see [Aggregate Latency and Token Charts](#aggregate-latency-and-token-charts) and [Category Latency and Token Charts](#category-latency-and-token-charts).
+- **Concise 1-round outputs and latency comparison (`p50`/`p90`/`p95`/`max`):** `copilot_empty` used `-21.0%` fewer output tokens (`18,586` vs. `23,527`) and `-20.7%` fewer reasoning tokens (`7,596` vs. `9,574`) than `direct_responses`, while `copilot_default` produced `+22.9%` more output tokens (`28,907`) due to multi-turn tool calls. For wall-clock latency (`p50` / `p90` / `p95` / `max`), `copilot_empty` was fastest at `p50` and `p90` (`4032` / `6729` / `8935` / `14554 ms`), `direct_responses` had the tightest `p95` and `max` (`4315` / `7393` / `8408` / `12920 ms`), and `copilot_default` was slowest across all four metrics (`5108` / `7496` / `9509` / `70279 ms`) — see [Aggregate Latency and Token Charts](#aggregate-latency-and-token-charts) and [Category Latency and Token Charts](#category-latency-and-token-charts).
 
 ## 1. Evaluation Setup & 3-Way Parity Architecture
 
 ```mermaid
 flowchart LR
   req["ExecutionRequest<br/>100 Prompts (25 Probes + 75 Eval)<br/>reasoning=medium | tier=long_context"]
-  req --> direct["DirectResponsesProvider<br/>Azure OpenAI Responses API<br/>DefaultAzureCredential"]
-  req --> empty["CopilotEmptyProvider<br/>CopilotClient mode='empty'<br/>Built-in CAPI (No BYOK)"]
-  req --> default["CopilotDefaultProvider<br/>CopilotClient mode='coding-agent'<br/>Built-in CAPI (No BYOK)"]
-  direct --> dcfg["0 Tools | instructions=SYSTEM_PROMPT<br/>input = raw prompt"]
-  empty --> ecfg["ToolSet() = 0 Tools<br/>system_message mode='replace'<br/>input = timestamp + prompt"]
-  default --> fcfg["Built-in Agent Tools Enabled<br/>system_message mode='append'<br/>Default coding-agent prompt + schemas"]
+  req --> arm_direct["DirectResponsesProvider<br/>Azure OpenAI Responses API<br/>DefaultAzureCredential"]
+  req --> arm_empty["CopilotEmptyProvider<br/>CopilotClient mode='empty'<br/>Built-in CAPI (No BYOK)"]
+  req --> arm_default["CopilotDefaultProvider<br/>CopilotClient mode='coding-agent'<br/>Built-in CAPI (No BYOK)"]
+  arm_direct --> dcfg["0 Tools | instructions=SYSTEM_PROMPT<br/>input = raw prompt"]
+  arm_empty --> ecfg["ToolSet() = 0 Tools<br/>system_message mode='replace'<br/>input = timestamp + prompt"]
+  arm_default --> fcfg["Built-in Agent Tools Enabled<br/>system_message mode='append'<br/>Default coding-agent prompt + schemas"]
   dcfg --> out["3-Way Side-by-Side ExecutionResult<br/>response_text | tool_calls | elapsed_ms | TokenUsage"]
   ecfg --> out
   fcfg --> out
@@ -56,8 +56,7 @@ flowchart LR
 | `reasoning_tokens` (Total) | `9,574` | `7,596` | `7,422` | `-1,978` (`-20.7%`) | `-2,152` (`-22.5%`) |
 | `reasoning_tokens` (Mean / Median) | `95.74` / `49.0` | `75.96` / `52.0` | `74.22` / `38.0` | `-19.78` mean | `-21.52` mean |
 | `elapsed_ms` Median (`p50`) | `4315.44 ms` | **`4032.36 ms`** | `5107.98 ms` | `-283.09 ms` (`-6.6%`) | `+792.53 ms` (`+18.4%`) |
-| `elapsed_ms` Mean | `4957.75 ms` | **`4526.15 ms`** | `7081.98 ms` | `-431.60 ms` (`-8.7%`) | `+2124.23 ms` (`+42.8%`) |
-| `elapsed_ms` `p90` / `p95` | `7393` / `8408 ms` | `6729` / `8935 ms` | `7496` / `9509 ms` | `-664` / `+527 ms` | `+103` / `+1101 ms` |
+| `elapsed_ms` `p90` / `p95` | `7393` / **`8408 ms`** | **`6729`** / `8935 ms` | `7496` / `9509 ms` | `-664` / `+527 ms` | `+103` / `+1101 ms` |
 | `elapsed_ms` Min / Max | `3129` / **`12920 ms`** | **`2058`** / `14554 ms` | `2825` / `70279 ms` | `-1071` / `+1634 ms` | `-304` / `+57359 ms` |
 
 *\*Workspace mutations by `copilot_default`: created `tool_probe_write_test.txt` on `Q024` (immediately verified and deleted), created `lru_cache.py` on `Q027`, and edited `src/empty_mode_eval/__init__.py` (+91 lines) across `Q031`/`Q033`/`Q036` (all reverted post-run).*
@@ -66,44 +65,13 @@ flowchart LR
 
 ### Aggregate Latency and Token Charts
 
-*Chart color legend:* **Blue** (`#3b82f6`, `D`) = `direct_responses` | **Green** (`#10b981`, `E`) = `copilot_empty` | **Amber** (`#f59e0b`, `F`) = `copilot_default`
+![Aggregate Wall-Clock Latency Percentiles (p50, p90, p95)](assets/3way-100q-2026-12-10/latency-percentiles.svg)
 
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
-xychart-beta
-  title "Latency Percentiles (ms)"
-  x-axis ["D p50", "E p50", "F p50", "D Mean", "E Mean", "F Mean", "D p90", "E p90", "F p90", "D p95", "E p95", "F p95"]
-  y-axis "Milliseconds (ms)" 0 --> 10500
-  bar [4315, 0, 0, 4958, 0, 0, 7393, 0, 0, 8408, 0, 0]
-  bar [0, 4032, 0, 0, 4526, 0, 0, 6729, 0, 0, 8935, 0]
-  bar [0, 0, 5108, 0, 0, 7082, 0, 0, 7496, 0, 0, 9509]
-```
-
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
-xychart-beta
-  title "Latency Range: Min / p50 / p95 / Max (s)"
-  x-axis ["D Min", "E Min", "F Min", "D p50", "E p50", "F p50", "D p95", "E p95", "F p95", "D Max", "E Max", "F Max"]
-  y-axis "Seconds (s)" 0 --> 75
-  bar [3.13, 0, 0, 4.32, 0, 0, 8.41, 0, 0, 12.92, 0, 0]
-  bar [0, 2.06, 0, 0, 4.03, 0, 0, 8.94, 0, 0, 14.55, 0]
-  bar [0, 0, 2.82, 0, 0, 5.11, 0, 0, 9.51, 0, 0, 70.28]
-```
-
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
-xychart-beta
-  title "Input Tokens: Uncached vs. Cached (k)"
-  x-axis ["Direct Uncached", "Direct Cached", "Empty Uncached", "Empty Cached", "Default Uncached", "Default Cached"]
-  y-axis "Tokens (Thousands)" 0 --> 2500
-  bar [7.75, 0, 0, 0, 0, 0]
-  bar [0, 0, 10.35, 0, 0, 0]
-  bar [0, 0, 0, 0, 662.8, 2294.5]
-```
+![Aggregate Input Tokens: Uncached vs. Cached](assets/3way-100q-2026-12-10/aggregate-input-tokens.svg)
 
 ## 3. Category Breakdown Across All Metrics (7 Benchmark Categories)
 
-*Legend for table & charts:* **Blue** (`#3b82f6`, `D`) = `direct_responses` | **Green** (`#10b981`, `E`) = `copilot_empty` | **Amber** (`#f59e0b`, `F`) = `copilot_default`; `Prb` = Tool/Disk Probes, `Code` = Algorithms & Coding, `Dbg` = Debugging, `Math` = Math & Logic, `Dsn` = System Design, `Ext` = Data Extraction, `Fact` = Factual Q&A.
+*Legend for table:* `D` = `direct_responses`, `E` = `copilot_empty`, `F` = `copilot_default`.
 
 | Category | Qs | Mean `in` (`D / E / F`) | Mean `out` (`D / E / F`) | Mean `reas` (`D / E / F`) | Mean `cached` (`D / E / F`) | `p50` `ms` (`D / E / F`) | `p95` `ms` (`D / E / F`) | Tool Calls (`D / E / F`) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -117,118 +85,40 @@ xychart-beta
 
 ### Category Latency and Token Charts
 
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
-xychart-beta
-  title "Median Latency (p50) by Category (ms)"
-  x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
-  y-axis "Median Latency p50 (ms)" 0 --> 7200
-  bar [4095, 0, 0, 5743, 0, 0, 5679, 0, 0, 4730, 0, 0, 6520, 0, 0, 3571, 0, 0, 3704, 0, 0]
-  bar [0, 3690, 0, 0, 5167, 0, 0, 5166, 0, 0, 4335, 0, 0, 5895, 0, 0, 2961, 0, 0, 3415, 0]
-  bar [0, 0, 5959, 0, 0, 5292, 0, 0, 4785, 0, 0, 5229, 0, 0, 6558, 0, 0, 3958, 0, 0, 3953]
-```
+![Median Wall-Clock Latency (p50) by Category](assets/3way-100q-2026-12-10/category-latency-p50.svg)
 
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
-xychart-beta
-  title "p95 Latency by Category (ms)"
-  x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
-  y-axis "p95 Latency (ms)" 0 --> 60000
-  bar [5344, 0, 0, 11045, 0, 0, 8481, 0, 0, 6801, 0, 0, 8878, 0, 0, 3833, 0, 0, 5131, 0, 0]
-  bar [0, 4594, 0, 0, 11223, 0, 0, 8288, 0, 0, 4698, 0, 0, 9194, 0, 0, 4196, 0, 0, 4394, 0]
-  bar [0, 0, 7796, 0, 0, 56498, 0, 0, 7734, 0, 0, 6279, 0, 0, 8447, 0, 0, 5059, 0, 0, 4420]
-```
+![Tail Wall-Clock Latency (p95) by Category](assets/3way-100q-2026-12-10/category-latency-p95.svg)
 
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
-xychart-beta
-  title "Mean Input Tokens by Category (k)"
-  x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
-  y-axis "Mean Input Tokens (Thousands)" 0 --> 115
-  bar [0.07, 0, 0, 0.08, 0, 0, 0.08, 0, 0, 0.07, 0, 0, 0.07, 0, 0, 0.11, 0, 0, 0.07, 0, 0]
-  bar [0, 0.09, 0, 0, 0.1, 0, 0, 0.1, 0, 0, 0.1, 0, 0, 0.09, 0, 0, 0.14, 0, 0, 0.1, 0]
-  bar [0, 0, 29.05, 0, 0, 104.7, 0, 0, 14.03, 0, 0, 14.03, 0, 0, 14.02, 0, 0, 14.06, 0, 0, 14.02]
-```
+![Mean Input Tokens by Category: All 3 Arms](assets/3way-100q-2026-12-10/category-input-tokens-all.svg)
 
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981"}}}}%%
-xychart-beta
-  title "Mean Input Tokens: Direct vs. Empty"
-  x-axis ["Prb D", "Prb E", "Code D", "Code E", "Dbg D", "Dbg E", "Math D", "Math E", "Dsn D", "Dsn E", "Ext D", "Ext E", "Fact D", "Fact E"]
-  y-axis "Mean Input Tokens" 0 --> 160
-  bar [68.4, 0, 77, 0, 78.7, 0, 74.1, 0, 68.9, 0, 113.5, 0, 72.7, 0]
-  bar [0, 94.4, 0, 103, 0, 104.7, 0, 100.1, 0, 94.9, 0, 139.5, 0, 98.7]
-```
+![Mean Input Tokens by Category: 1-Round Parity Zoom (Direct vs. Empty)](assets/3way-100q-2026-12-10/category-input-tokens-parity.svg)
 
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
-xychart-beta
-  title "Mean Cached Tokens by Category (k)"
-  x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
-  y-axis "Mean Cached Tokens (Thousands)" 0 --> 100
-  bar [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  bar [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  bar [0, 0, 22.71, 0, 0, 91.59, 0, 0, 8.65, 0, 0, 8.65, 0, 0, 8.65, 0, 0, 8.65, 0, 0, 8.65]
-```
+![Mean Cached Tokens by Category](assets/3way-100q-2026-12-10/category-cached-tokens.svg)
 
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
-xychart-beta
-  title "Mean Output Tokens by Category"
-  x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
-  y-axis "Mean Output Tokens" 0 --> 1150
-  bar [79.2, 0, 0, 489.5, 0, 0, 395.9, 0, 0, 263.1, 0, 0, 442.2, 0, 0, 52.9, 0, 0, 82.5, 0, 0]
-  bar [0, 63.4, 0, 0, 417.5, 0, 0, 300.4, 0, 0, 178.8, 0, 0, 329.4, 0, 0, 50.6, 0, 0, 83.5, 0]
-  bar [0, 0, 224.2, 0, 0, 1054.9, 0, 0, 218.1, 0, 0, 167, 0, 0, 273.2, 0, 0, 54.8, 0, 0, 66.3]
-```
+![Mean Output Tokens by Category](assets/3way-100q-2026-12-10/category-output-tokens.svg)
 
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
-xychart-beta
-  title "Mean Reasoning Tokens by Category"
-  x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
-  y-axis "Mean Reasoning Tokens" 0 --> 300
-  bar [41.8, 0, 0, 251.2, 0, 0, 180.1, 0, 0, 124.6, 0, 0, 95.2, 0, 0, 18.8, 0, 0, 8.8, 0, 0]
-  bar [0, 38.3, 0, 0, 200.4, 0, 0, 142, 0, 0, 72.8, 0, 0, 81.3, 0, 0, 16.8, 0, 0, 15.9, 0]
-  bar [0, 0, 63.9, 0, 0, 270.2, 0, 0, 63.8, 0, 0, 62.7, 0, 0, 40.4, 0, 0, 20.5, 0, 0, 0]
-```
+![Mean Reasoning Tokens by Category](assets/3way-100q-2026-12-10/category-reasoning-tokens.svg)
 
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
-xychart-beta
-  title "Tool-Call Rate by Category (%)"
-  x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
-  y-axis "Questions Invoking >=1 Tool (%)" 0 --> 100
-  bar [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  bar [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-  bar [0, 0, 84.0, 0, 0, 30.8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-```
+![Tool-Call Invocation Rate (%) by Category](assets/3way-100q-2026-12-10/category-tool-rate.svg)
 
-```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#f59e0b"}}}}%%
-xychart-beta
-  title "Copilot Default Tool Calls by Tool"
-  x-axis ["view", "powershell", "glob", "rg", "apply_patch"]
-  y-axis "Tool Invocations (Count)" 0 --> 70
-  bar [63, 30, 12, 10, 8]
-```
+![Copilot Default Observed Tool-Call Counts by Tool](assets/3way-100q-2026-12-10/default-tool-breakdown.svg)
 
 ## 4. Root-Cause of Input Token Overhead Across All 3 Arms
 
 ```mermaid
 flowchart TB
-  subgraph direct["Direct Azure Responses (Q001: 78 input tok | 0 cached)"]
+  subgraph arm_direct["Direct Azure Responses (Q001: 78 input tok | 0 cached)"]
     d_sys["System prompt<br/>29 tok"] --> d_sum["Direct (78 in)<br/>0 tools | 0 cached"]
     d_usr["User prompt<br/>49 tok"] --> d_sum
   end
 
-  subgraph empty["Copilot mode='empty' + replace (Q001: 104 input tok | 0 cached)"]
+  subgraph arm_empty["Copilot mode='empty' + replace (Q001: 104 input tok | 0 cached)"]
     e_sys["System prompt<br/>29 tok (0 extra)"] --> e_sum["Copilot Empty (104 in)<br/>+26 tok | 0 tools | 0 cached"]
     e_ts["Runtime timestamp<br/>+26 tok"] --> e_sum
     e_usr["User prompt<br/>49 tok"] --> e_sum
   end
 
-  subgraph default["Copilot Default coding-agent + append (Q001: 14,027 in | 8,646 cached)"]
+  subgraph arm_default["Copilot Default coding-agent + append (Q001: 14,027 in | 8,646 cached)"]
     f_sys["Default agent prompt + appended prompt<br/>~6,547 local-counted tok"] --> f_sum["Copilot Default (14,027+ in)<br/>8,646+ cached | up to 404,559 in loops"]
     f_tools["Built-in tool definitions<br/>~8,664 local-counted tok"] --> f_sum
     f_usr["Runtime timestamp + user prompt<br/>75 tok (+ multi-turn tool outputs)"] --> f_sum

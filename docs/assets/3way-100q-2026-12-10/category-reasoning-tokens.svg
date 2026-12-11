@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 420" width="920" height="420" role="img" aria-label="Mean Reasoning Tokens by Category">
+  <defs>
+    <style>
+      .title { font: 700 17px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1f2328; }
+      .subtitle { font: 400 12.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #57606a; }
+      .legend { font: 600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #24292f; }
+      .axis-label { font: 600 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #57606a; }
+      .tick { font: 400 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #57606a; }
+      .cat { font: 600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1f2328; }
+      .val { font: 600 9.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1f2328; }
+      .val-zero { font: 500 9.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #8c959f; }
+      .footnote { font: 400 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #57606a; }
+    </style>
+  </defs>
+  <rect x="0.5" y="0.5" width="919" height="419" rx="10" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+  <text x="28" y="34" class="title">Mean Reasoning Tokens by Category</text>
+  <text x="28" y="54" class="subtitle">All 3 arms configured with reasoning_effort=medium across all 100 questions</text>
+  <rect x="28" y="65" width="12" height="12" rx="2.5" fill="#2563eb"/>
+  <text x="46" y="75" class="legend">direct_responses</text>
+  <rect x="190.4" y="65" width="12" height="12" rx="2.5" fill="#10b981"/>
+  <text x="208.4" y="75" class="legend">copilot_empty</text>
+  <rect x="330.6" y="65" width="12" height="12" rx="2.5" fill="#f59e0b"/>
+  <text x="348.6" y="75" class="legend">copilot_default</text>
+  <line x1="86" y1="356.0" x2="892" y2="356.0" stroke="#8c959f" stroke-width="1.2"/>
+  <text x="76" y="360.0" text-anchor="end" class="tick">0</text>
+  <line x1="86" y1="306.0" x2="892" y2="306.0" stroke="#eaeef2" stroke-width="1"/>
+  <text x="76" y="310.0" text-anchor="end" class="tick">60</text>
+  <line x1="86" y1="256.0" x2="892" y2="256.0" stroke="#eaeef2" stroke-width="1"/>
+  <text x="76" y="260.0" text-anchor="end" class="tick">120</text>
+  <line x1="86" y1="206.0" x2="892" y2="206.0" stroke="#eaeef2" stroke-width="1"/>
+  <text x="76" y="210.0" text-anchor="end" class="tick">180</text>
+  <line x1="86" y1="156.0" x2="892" y2="156.0" stroke="#eaeef2" stroke-width="1"/>
+  <text x="76" y="160.0" text-anchor="end" class="tick">240</text>
+  <line x1="86" y1="106.0" x2="892" y2="106.0" stroke="#eaeef2" stroke-width="1"/>
+  <text x="76" y="110.0" text-anchor="end" class="tick">300</text>
+  <text x="22" y="231.0" text-anchor="middle" class="axis-label" transform="rotate(-90 22 231.0)">Mean Reasoning Tokens</text>
+  <rect x="99.6" y="321.2" width="26" height="34.8" rx="3" fill="#2563eb"/>
+  <text x="112.6" y="315.2" text-anchor="middle" class="val">41.8</text>
+  <rect x="130.6" y="324.1" width="26" height="31.9" rx="3" fill="#10b981"/>
+  <text x="143.6" y="318.1" text-anchor="middle" class="val">38.3</text>
+  <rect x="161.6" y="302.8" width="26" height="53.2" rx="3" fill="#f59e0b"/>
+  <text x="174.6" y="296.8" text-anchor="middle" class="val">63.9</text>
+  <text x="143.6" y="378" text-anchor="middle" class="cat">Tool Probes</text>
+  <rect x="214.7" y="146.7" width="26" height="209.3" rx="3" fill="#2563eb"/>
+  <text x="227.7" y="140.7" text-anchor="middle" class="val">251.2</text>
+  <rect x="245.7" y="189.0" width="26" height="167.0" rx="3" fill="#10b981"/>
+  <text x="258.7" y="183.0" text-anchor="middle" class="val">200.4</text>
+  <rect x="276.7" y="130.8" width="26" height="225.2" rx="3" fill="#f59e0b"/>
+  <text x="289.7" y="124.8" text-anchor="middle" class="val">270.2</text>
+  <text x="258.7" y="378" text-anchor="middle" class="cat">Coding</text>
+  <rect x="329.9" y="205.9" width="26" height="150.1" rx="3" fill="#2563eb"/>
+  <text x="342.9" y="199.9" text-anchor="middle" class="val">180.1</text>
+  <rect x="360.9" y="237.7" width="26" height="118.3" rx="3" fill="#10b981"/>
+  <text x="373.9" y="231.7" text-anchor="middle" class="val">142.0</text>
+  <rect x="391.9" y="302.8" width="26" height="53.2" rx="3" fill="#f59e0b"/>
+  <text x="404.9" y="296.8" text-anchor="middle" class="val">63.8</text>
+  <text x="373.9" y="378" text-anchor="middle" class="cat">Debugging</text>
+  <rect x="445.0" y="252.2" width="26" height="103.8" rx="3" fill="#2563eb"/>
+  <text x="458.0" y="246.2" text-anchor="middle" class="val">124.6</text>
+  <rect x="476.0" y="295.3" width="26" height="60.7" rx="3" fill="#10b981"/>
+  <text x="489.0" y="289.3" text-anchor="middle" class="val">72.8</text>
+  <rect x="507.0" y="303.8" width="26" height="52.2" rx="3" fill="#f59e0b"/>
+  <text x="520.0" y="297.8" text-anchor="middle" class="val">62.7</text>
+  <text x="489.0" y="378" text-anchor="middle" class="cat">Math &amp; Logic</text>
+  <rect x="560.1" y="276.7" width="26" height="79.3" rx="3" fill="#2563eb"/>
+  <text x="573.1" y="270.7" text-anchor="middle" class="val">95.2</text>
+  <rect x="591.1" y="288.2" width="26" height="67.8" rx="3" fill="#10b981"/>
+  <text x="604.1" y="282.2" text-anchor="middle" class="val">81.3</text>
+  <rect x="622.1" y="322.3" width="26" height="33.7" rx="3" fill="#f59e0b"/>
+  <text x="635.1" y="316.3" text-anchor="middle" class="val">40.4</text>
+  <text x="604.1" y="378" text-anchor="middle" class="cat">System Design</text>
+  <rect x="675.3" y="340.3" width="26" height="15.7" rx="3" fill="#2563eb"/>
+  <text x="688.3" y="334.3" text-anchor="middle" class="val">18.8</text>
+  <rect x="706.3" y="342.0" width="26" height="14.0" rx="3" fill="#10b981"/>
+  <text x="719.3" y="336.0" text-anchor="middle" class="val">16.8</text>
+  <rect x="737.3" y="338.9" width="26" height="17.1" rx="3" fill="#f59e0b"/>
+  <text x="750.3" y="332.9" text-anchor="middle" class="val">20.5</text>
+  <text x="719.3" y="378" text-anchor="middle" class="cat">Extraction</text>
+  <rect x="790.4" y="348.7" width="26" height="7.3" rx="3" fill="#2563eb"/>
+  <text x="803.4" y="342.7" text-anchor="middle" class="val">8.8</text>
+  <rect x="821.4" y="342.8" width="26" height="13.2" rx="3" fill="#10b981"/>
+  <text x="834.4" y="336.8" text-anchor="middle" class="val">15.9</text>
+  <rect x="852.4" y="354.8" width="26" height="1.2" fill="#f59e0b" opacity="0.35"/>
+  <text x="865.4" y="350.0" text-anchor="middle" class="val-zero">0</text>
+  <text x="834.4" y="378" text-anchor="middle" class="cat">Factual Q&amp;A</text>
+</svg>

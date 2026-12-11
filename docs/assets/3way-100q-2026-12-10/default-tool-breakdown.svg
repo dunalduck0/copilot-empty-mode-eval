@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 420" width="920" height="420" role="img" aria-label="Copilot Default Observed Tool-Call Counts by Tool">
+  <defs>
+    <style>
+      .title { font: 700 17px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1f2328; }
+      .subtitle { font: 400 12.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #57606a; }
+      .legend { font: 600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #24292f; }
+      .axis-label { font: 600 11.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #57606a; }
+      .tick { font: 400 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #57606a; }
+      .cat { font: 600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1f2328; }
+      .val { font: 600 12.0px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1f2328; }
+      .val-zero { font: 500 12.0px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #8c959f; }
+      .footnote { font: 400 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #57606a; }
+    </style>
+  </defs>
+  <rect x="0.5" y="0.5" width="919" height="419" rx="10" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+  <text x="28" y="34" class="title">Copilot Default Observed Tool-Call Counts by Tool</text>
+  <text x="28" y="54" class="subtitle">123 total built-in tool invocations across 25/100 questions (28 in Tool Probes + 95 in 4 Coding loops; 0 on direct &amp; empty)</text>
+  <rect x="28" y="65" width="12" height="12" rx="2.5" fill="#f59e0b"/>
+  <text x="46" y="75" class="legend">copilot_default</text>
+  <line x1="86" y1="356.0" x2="892" y2="356.0" stroke="#8c959f" stroke-width="1.2"/>
+  <text x="76" y="360.0" text-anchor="end" class="tick">0</text>
+  <line x1="86" y1="302.4" x2="892" y2="302.4" stroke="#eaeef2" stroke-width="1"/>
+  <text x="76" y="306.4" text-anchor="end" class="tick">15</text>
+  <line x1="86" y1="248.9" x2="892" y2="248.9" stroke="#eaeef2" stroke-width="1"/>
+  <text x="76" y="252.9" text-anchor="end" class="tick">30</text>
+  <line x1="86" y1="195.3" x2="892" y2="195.3" stroke="#eaeef2" stroke-width="1"/>
+  <text x="76" y="199.3" text-anchor="end" class="tick">45</text>
+  <line x1="86" y1="141.7" x2="892" y2="141.7" stroke="#eaeef2" stroke-width="1"/>
+  <text x="76" y="145.7" text-anchor="end" class="tick">60</text>
+  <line x1="86" y1="106.0" x2="892" y2="106.0" stroke="#eaeef2" stroke-width="1"/>
+  <text x="76" y="110.0" text-anchor="end" class="tick">70</text>
+  <text x="22" y="231.0" text-anchor="middle" class="axis-label" transform="rotate(-90 22 231.0)">Tool Invocations (Count)</text>
+  <rect x="132.6" y="131.0" width="68" height="225.0" rx="3" fill="#f59e0b"/>
+  <text x="166.6" y="125.0" text-anchor="middle" class="val">63</text>
+  <text x="166.6" y="378" text-anchor="middle" class="cat">view</text>
+  <rect x="293.8" y="248.9" width="68" height="107.1" rx="3" fill="#f59e0b"/>
+  <text x="327.8" y="242.9" text-anchor="middle" class="val">30</text>
+  <text x="327.8" y="378" text-anchor="middle" class="cat">powershell</text>
+  <rect x="455.0" y="313.1" width="68" height="42.9" rx="3" fill="#f59e0b"/>
+  <text x="489.0" y="307.1" text-anchor="middle" class="val">12</text>
+  <text x="489.0" y="378" text-anchor="middle" class="cat">glob</text>
+  <rect x="616.2" y="320.3" width="68" height="35.7" rx="3" fill="#f59e0b"/>
+  <text x="650.2" y="314.3" text-anchor="middle" class="val">10</text>
+  <text x="650.2" y="378" text-anchor="middle" class="cat">rg</text>
+  <rect x="777.4" y="327.4" width="68" height="28.6" rx="3" fill="#f59e0b"/>
+  <text x="811.4" y="321.4" text-anchor="middle" class="val">8</text>
+  <text x="811.4" y="378" text-anchor="middle" class="cat">apply_patch</text>
+</svg>
