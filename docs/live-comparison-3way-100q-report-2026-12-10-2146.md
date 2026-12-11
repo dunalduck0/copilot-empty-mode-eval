@@ -31,7 +31,7 @@ flowchart LR
 | Endpoint & Auth | Azure OpenAI `/openai/v1/responses` (`DefaultAzureCredential`) | Built-in Copilot CAPI `/responses` (`CopilotClient(mode="empty")`, `use_logged_in_user=True`, no BYOK) | Built-in Copilot CAPI `/responses` (`CopilotClient(mode="coding-agent")`, `use_logged_in_user=True`, no BYOK) | Verified (built-in CAPI on both SDK arms) |
 | Model Identifier | `EMPTY_MODE_EVAL_AZURE_DEPLOYMENT` | `EMPTY_MODE_EVAL_COPILOT_MODEL` | `EMPTY_MODE_EVAL_COPILOT_MODEL` | Exact 3-way match enforced |
 | Reasoning Effort | `reasoning={"effort": "medium"}` | `inference={"reasoning_effort": "medium"}` | `inference={"reasoning_effort": "medium"}` | Exact match (`medium`) |
-| Context Window | Fixed by Azure deployment | `inference={"context_tier": "long_context"}` (`922,000` limit) | `inference={"context_tier": "long_context"}` (`922,000` limit) | Documented parity |
+| Context Window | Fixed by Azure deployment: `1,050,000` total (`922,000` max input + `128,000` max output; `responses.create` has no per-request `context_tier` parameter) | `inference={"context_tier": "long_context"}` (`922,000` max input / prompt limit) | `inference={"context_tier": "long_context"}` (`922,000` max input / prompt limit) | Verified exact `922,000` max-input parity |
 | System Prompt | `instructions=SYSTEM_PROMPT` (`111` chars, `29` tok) | `system_message={"mode": "replace", "content": SYSTEM_PROMPT}` (`29` tok) | `system_message={"mode": "append", "content": SYSTEM_PROMPT}` (default prompt + appended `SYSTEM_PROMPT`, ~`6,547` local-counted tok) | Intentional arm contrast |
 | Built-in Tools | None (`0` tools) | `ToolSet()` (`0` tools, `definitions=[]`) | Default coding-agent toolset enabled (~`8,664` local-counted schema tok; `PermissionHandler.approve_all`) | Positive tool-use control |
 
@@ -64,33 +64,44 @@ flowchart LR
 
 > **Why `cached_tokens` differs sharply across the 3 arms:** Prompt caching requires a shared prefix of **`>= 1,024` tokens**. Because every prompt in this benchmark is only `54`–`172` tokens long, both `direct_responses` and `copilot_empty` fall well below `1,024` tokens and report `0` cached tokens on `100/100` calls (and on longer prompts, Copilot's changing `<current_datetime>` prefix at the start of the user message would invalidate user-message caching unless the shared `>= 1,024`-token prefix lives in `system_prompt`). By contrast, `copilot_default` prepends a ~`14,000`-token default system prompt + built-in tool schema prefix on every turn, which **always** clears the `1,024`-token threshold and hits **`8,646` cached tokens on every 1-turn call** (and up to `367,274` cached tokens across multi-turn tool loops, totaling `2,294,547` cached tokens or `77.6%` of its input tokens).
 
+*Chart color legend:* **Blue** (`#3b82f6`, `D`) = `direct_responses` | **Green** (`#10b981`, `E`) = `copilot_empty` | **Amber** (`#f59e0b`, `F`) = `copilot_default`
+
 ```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Wall-Clock Latency Percentiles Across All 3 Arms (elapsed_ms, Lower is Better)"
+  title "Wall-Clock Latency Percentiles Across All 3 Arms (Blue=Direct, Green=Empty, Amber=Default; Lower is Better)"
   x-axis ["D p50", "E p50", "F p50", "D Mean", "E Mean", "F Mean", "D p90", "E p90", "F p90", "D p95", "E p95", "F p95"]
   y-axis "Milliseconds (ms)" 0 --> 10500
-  bar [4315, 4032, 5108, 4958, 4526, 7082, 7393, 6729, 7496, 8408, 8935, 9509]
+  bar [4315, 0, 0, 4958, 0, 0, 7393, 0, 0, 8408, 0, 0]
+  bar [0, 4032, 0, 0, 4526, 0, 0, 6729, 0, 0, 8935, 0]
+  bar [0, 0, 5108, 0, 0, 7082, 0, 0, 7496, 0, 0, 9509]
 ```
 
 ```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Wall-Clock Tail Latency Range: Min / p50 / p95 / Max Across All 3 Arms (Seconds, Lower is Better)"
+  title "Wall-Clock Tail Latency Range: Min / p50 / p95 / Max (Blue=Direct, Green=Empty, Amber=Default; Seconds)"
   x-axis ["D Min", "E Min", "F Min", "D p50", "E p50", "F p50", "D p95", "E p95", "F p95", "D Max", "E Max", "F Max"]
   y-axis "Seconds (s)" 0 --> 75
-  bar [3.13, 2.06, 2.82, 4.32, 4.03, 5.11, 8.41, 8.94, 9.51, 12.92, 14.55, 70.28]
+  bar [3.13, 0, 0, 4.32, 0, 0, 8.41, 0, 0, 12.92, 0, 0]
+  bar [0, 2.06, 0, 0, 4.03, 0, 0, 8.94, 0, 0, 14.55, 0]
+  bar [0, 0, 2.82, 0, 0, 5.11, 0, 0, 9.51, 0, 0, 70.28]
 ```
 
 ```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Aggregate Input Tokens: Uncached vs. Cached Across All 3 Arms (Thousands of Tokens)"
+  title "Aggregate Input Tokens: Uncached vs. Cached (Blue=Direct, Green=Empty, Amber=Default; Thousands)"
   x-axis ["Direct Uncached", "Direct Cached", "Empty Uncached", "Empty Cached", "Default Uncached", "Default Cached"]
   y-axis "Tokens (Thousands)" 0 --> 2500
-  bar [7.75, 0, 10.35, 0, 662.8, 2294.5]
+  bar [7.75, 0, 0, 0, 0, 0]
+  bar [0, 0, 10.35, 0, 0, 0]
+  bar [0, 0, 0, 0, 662.8, 2294.5]
 ```
 
 ## 3. Category Breakdown Across All Metrics (7 Benchmark Categories)
 
-*Legend for table & charts:* `D` = `direct_responses`, `E` = `copilot_empty`, `F` = `copilot_default`; `Prb` = Tool/Disk Probes, `Code` = Algorithms & Coding, `Dbg` = Debugging, `Math` = Math & Logic, `Dsn` = System Design, `Ext` = Data Extraction, `Fact` = Factual Q&A.
+*Legend for table & charts:* **Blue** (`#3b82f6`, `D`) = `direct_responses` | **Green** (`#10b981`, `E`) = `copilot_empty` | **Amber** (`#f59e0b`, `F`) = `copilot_default`; `Prb` = Tool/Disk Probes, `Code` = Algorithms & Coding, `Dbg` = Debugging, `Math` = Math & Logic, `Dsn` = System Design, `Ext` = Data Extraction, `Fact` = Factual Q&A.
 
 | Category | Qs | Mean `in` (`D / E / F`) | Mean `out` (`D / E / F`) | Mean `reas` (`D / E / F`) | Mean `cached` (`D / E / F`) | `p50` `ms` (`D / E / F`) | `p95` `ms` (`D / E / F`) | Tool Calls (`D / E / F`) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -103,72 +114,96 @@ xychart-beta
 | `factual_qa` (Factual Q&A) | 13 | 72.7 / 98.7 / 14,023.5 | 82.5 / 83.5 / 66.3 | 8.8 / 15.9 / 0.0 | 0 / 0 / 8,646 | 3704 / 3415 / 3953 | 5131 / 4394 / 4420 | `0` / `0` / `0/13` (`0`) |
 
 ```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Median Latency (p50 elapsed_ms) by Category: All 3 Arms (D=Direct, E=Empty, F=Default)"
+  title "Median Latency (p50 elapsed_ms) by Category (Blue=Direct, Green=Empty, Amber=Default)"
   x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
   y-axis "Median Latency p50 (ms)" 0 --> 7200
-  bar [4095, 3690, 5959, 5743, 5167, 5292, 5679, 5166, 4785, 4730, 4335, 5229, 6520, 5895, 6558, 3571, 2961, 3958, 3704, 3415, 3953]
+  bar [4095, 0, 0, 5743, 0, 0, 5679, 0, 0, 4730, 0, 0, 6520, 0, 0, 3571, 0, 0, 3704, 0, 0]
+  bar [0, 3690, 0, 0, 5167, 0, 0, 5166, 0, 0, 4335, 0, 0, 5895, 0, 0, 2961, 0, 0, 3415, 0]
+  bar [0, 0, 5959, 0, 0, 5292, 0, 0, 4785, 0, 0, 5229, 0, 0, 6558, 0, 0, 3958, 0, 0, 3953]
 ```
 
 ```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "p95 Latency (elapsed_ms) by Category: All 3 Arms (D=Direct, E=Empty, F=Default)"
+  title "p95 Latency (elapsed_ms) by Category (Blue=Direct, Green=Empty, Amber=Default)"
   x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
   y-axis "p95 Latency (ms)" 0 --> 60000
-  bar [5344, 4594, 7796, 11045, 11223, 56498, 8481, 8288, 7734, 6801, 4698, 6279, 8878, 9194, 8447, 3833, 4196, 5059, 5131, 4394, 4420]
+  bar [5344, 0, 0, 11045, 0, 0, 8481, 0, 0, 6801, 0, 0, 8878, 0, 0, 3833, 0, 0, 5131, 0, 0]
+  bar [0, 4594, 0, 0, 11223, 0, 0, 8288, 0, 0, 4698, 0, 0, 9194, 0, 0, 4196, 0, 0, 4394, 0]
+  bar [0, 0, 7796, 0, 0, 56498, 0, 0, 7734, 0, 0, 6279, 0, 0, 8447, 0, 0, 5059, 0, 0, 4420]
 ```
 
 ```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Mean Input Tokens by Category: All 3 Arms (Thousands of Tokens; D=Direct, E=Empty, F=Default)"
+  title "Mean Input Tokens by Category: All 3 Arms (Blue=Direct, Green=Empty, Amber=Default; Thousands)"
   x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
   y-axis "Mean Input Tokens (Thousands)" 0 --> 115
-  bar [0.07, 0.09, 29.05, 0.08, 0.1, 104.7, 0.08, 0.1, 14.03, 0.07, 0.1, 14.03, 0.07, 0.09, 14.02, 0.11, 0.14, 14.06, 0.07, 0.1, 14.02]
+  bar [0.07, 0, 0, 0.08, 0, 0, 0.08, 0, 0, 0.07, 0, 0, 0.07, 0, 0, 0.11, 0, 0, 0.07, 0, 0]
+  bar [0, 0.09, 0, 0, 0.1, 0, 0, 0.1, 0, 0, 0.1, 0, 0, 0.09, 0, 0, 0.14, 0, 0, 0.1, 0]
+  bar [0, 0, 29.05, 0, 0, 104.7, 0, 0, 14.03, 0, 0, 14.03, 0, 0, 14.02, 0, 0, 14.06, 0, 0, 14.02]
 ```
 
 ```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981"}}}}%%
 xychart-beta
-  title "Mean Input Tokens by Category: 1-Round Parity Zoom (D=Direct, E=Empty; Constant +26 Delta)"
+  title "Mean Input Tokens by Category: 1-Round Parity Zoom (Blue=Direct, Green=Empty; Constant +26 Delta)"
   x-axis ["Prb D", "Prb E", "Code D", "Code E", "Dbg D", "Dbg E", "Math D", "Math E", "Dsn D", "Dsn E", "Ext D", "Ext E", "Fact D", "Fact E"]
   y-axis "Mean Input Tokens" 0 --> 160
-  bar [68.4, 94.4, 77, 103, 78.7, 104.7, 74.1, 100.1, 68.9, 94.9, 113.5, 139.5, 72.7, 98.7]
+  bar [68.4, 0, 77, 0, 78.7, 0, 74.1, 0, 68.9, 0, 113.5, 0, 72.7, 0]
+  bar [0, 94.4, 0, 103, 0, 104.7, 0, 100.1, 0, 94.9, 0, 139.5, 0, 98.7]
 ```
 
 ```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Mean Cached Tokens by Category: All 3 Arms (Thousands of Tokens; D=0, E=0, F>=8.6k)"
+  title "Mean Cached Tokens by Category (Blue=Direct, Green=Empty, Amber=Default; Thousands)"
   x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
   y-axis "Mean Cached Tokens (Thousands)" 0 --> 100
-  bar [0.0, 0.0, 22.71, 0.0, 0.0, 91.59, 0.0, 0.0, 8.65, 0.0, 0.0, 8.65, 0.0, 0.0, 8.65, 0.0, 0.0, 8.65, 0.0, 0.0, 8.65]
+  bar [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  bar [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  bar [0, 0, 22.71, 0, 0, 91.59, 0, 0, 8.65, 0, 0, 8.65, 0, 0, 8.65, 0, 0, 8.65, 0, 0, 8.65]
 ```
 
 ```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Mean Output Tokens by Category: All 3 Arms (D=Direct, E=Empty, F=Default)"
+  title "Mean Output Tokens by Category (Blue=Direct, Green=Empty, Amber=Default)"
   x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
   y-axis "Mean Output Tokens" 0 --> 1150
-  bar [79.2, 63.4, 224.2, 489.5, 417.5, 1054.9, 395.9, 300.4, 218.1, 263.1, 178.8, 167, 442.2, 329.4, 273.2, 52.9, 50.6, 54.8, 82.5, 83.5, 66.3]
+  bar [79.2, 0, 0, 489.5, 0, 0, 395.9, 0, 0, 263.1, 0, 0, 442.2, 0, 0, 52.9, 0, 0, 82.5, 0, 0]
+  bar [0, 63.4, 0, 0, 417.5, 0, 0, 300.4, 0, 0, 178.8, 0, 0, 329.4, 0, 0, 50.6, 0, 0, 83.5, 0]
+  bar [0, 0, 224.2, 0, 0, 1054.9, 0, 0, 218.1, 0, 0, 167, 0, 0, 273.2, 0, 0, 54.8, 0, 0, 66.3]
 ```
 
 ```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Mean Reasoning Tokens by Category: All 3 Arms (D=Direct, E=Empty, F=Default)"
+  title "Mean Reasoning Tokens by Category (Blue=Direct, Green=Empty, Amber=Default)"
   x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
   y-axis "Mean Reasoning Tokens" 0 --> 300
-  bar [41.8, 38.3, 63.9, 251.2, 200.4, 270.2, 180.1, 142, 63.8, 124.6, 72.8, 62.7, 95.2, 81.3, 40.4, 18.8, 16.8, 20.5, 8.8, 15.9, 0]
+  bar [41.8, 0, 0, 251.2, 0, 0, 180.1, 0, 0, 124.6, 0, 0, 95.2, 0, 0, 18.8, 0, 0, 8.8, 0, 0]
+  bar [0, 38.3, 0, 0, 200.4, 0, 0, 142, 0, 0, 72.8, 0, 0, 81.3, 0, 0, 16.8, 0, 0, 15.9, 0]
+  bar [0, 0, 63.9, 0, 0, 270.2, 0, 0, 63.8, 0, 0, 62.7, 0, 0, 40.4, 0, 0, 20.5, 0, 0, 0]
 ```
 
 ```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#3b82f6, #10b981, #f59e0b"}}}}%%
 xychart-beta
-  title "Tool-Call Invocation Rate (%) by Category: All 3 Arms (D=0%, E=0%, F=Positive Control)"
+  title "Tool-Call Invocation Rate (%) by Category (Blue=Direct 0%, Green=Empty 0%, Amber=Default)"
   x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
   y-axis "Questions Invoking >=1 Tool (%)" 0 --> 100
-  bar [0.0, 0.0, 84.0, 0.0, 0.0, 30.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  bar [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  bar [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  bar [0, 0, 84.0, 0, 0, 30.8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 ```
 
 ```mermaid
+%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#f59e0b"}}}}%%
 xychart-beta
-  title "Copilot Default Observed Tool-Call Counts by Tool Name (123 Total Across 25/100 Questions)"
+  title "Copilot Default Observed Tool-Call Counts by Tool Name (Amber=Default; 123 Total Across 25/100 Qs)"
   x-axis ["view", "powershell", "glob", "rg", "apply_patch"]
   y-axis "Tool Invocations (Count)" 0 --> 70
   bar [63, 30, 12, 10, 8]
