@@ -35,7 +35,9 @@ flowchart LR
 | System Prompt | `instructions=SYSTEM_PROMPT` (`111` chars, `29` tok) | `system_message={"mode": "replace", "content": SYSTEM_PROMPT}` (`29` tok) | `system_message={"mode": "append", "content": SYSTEM_PROMPT}` (default prompt + appended `SYSTEM_PROMPT`, ~`6,547` local-counted tok) | Intentional arm contrast |
 | Built-in Tools | None (`0` tools) | `ToolSet()` (`0` tools, `definitions=[]`) | Default coding-agent toolset enabled (~`8,664` local-counted schema tok; `PermissionHandler.approve_all`) | Positive tool-use control |
 
-> **Configuration contrast (`copilot_empty` vs. `copilot_default`):** `CopilotClient(mode="empty")` removes tools, skills, hooks, memory, and workspace context, and passing session-level `system_message={"mode": "replace", "content": SYSTEM_PROMPT}` replaces Copilot's default system prompt with the caller's prompt (`0` extra system tokens). `CopilotDefaultProvider` runs `CopilotClient(mode="coding-agent")` with `system_message={"mode": "append", "content": SYSTEM_PROMPT}` and built-in tools enabled so it acts as a live positive control demonstrating what Copilot's default agentic mode does on the exact same prompts.
+> **SDK mode & configuration contrast (`copilot_empty` vs. `copilot_default`):** `microsoft-copilot-sdk` `2.0.6` defines exactly two `CopilotClient` modes (`Literal["coding-agent", "empty"]`, required keyword-only argument). `CopilotEmptyProvider` uses `mode="empty"`—stripping tools, skills, hooks, memory, and workspace context—and passes session-level `system_message={"mode": "replace", "content": SYSTEM_PROMPT}` to replace Copilot's default system prompt with the caller's prompt (`0` extra system tokens). `CopilotDefaultProvider` uses `mode="coding-agent"` with `system_message={"mode": "append", "content": SYSTEM_PROMPT}` and built-in tools enabled so it acts as a live positive control demonstrating Copilot's default agentic behavior on the exact same prompts.
+>
+> **Where the `29`-token `SYSTEM_PROMPT` comes from (vs. the `+26`-token user prefix):** The repository's product code (`src/empty_mode_eval/cli.py` and `DirectResponsesProvider`) does **not** inject a default system prompt (`--system-prompt` defaults to `None`). For this 100-question benchmark, the benchmark runner explicitly passed the same `111`-character (`29`-token) caller `SYSTEM_PROMPT` (`"Answer concisely and accurately. For coding questions, provide clean Python 3.12+ code and a brief explanation."`) in `ExecutionRequest(system_prompt=SYSTEM_PROMPT)` to all three arms to test system-prompt parity (`instructions=SYSTEM_PROMPT` on `direct_responses`, `system_message={"mode": "replace", ...}` on `copilot_empty`, and `system_message={"mode": "append", ...}` on `copilot_default`). By contrast, the constant `+26` input-token delta between `copilot_empty` and `direct_responses` does **not** come from the system prompt—it comes entirely from Copilot's runtime `<current_datetime>...</current_datetime>\n\n` prefix prepended to every **user message** (`UserMessageData.transformed_content`; see Section 4).
 
 ## 2. Aggregate Telemetry, Token Usage, Tool Calls & Latency (100 Questions)
 
@@ -72,6 +74,14 @@ xychart-beta
 
 ```mermaid
 xychart-beta
+  title "Wall-Clock Tail Latency Range: Min / p50 / p95 / Max Across All 3 Arms (Seconds, Lower is Better)"
+  x-axis ["D Min", "E Min", "F Min", "D p50", "E p50", "F p50", "D p95", "E p95", "F p95", "D Max", "E Max", "F Max"]
+  y-axis "Seconds (s)" 0 --> 75
+  bar [3.13, 2.06, 2.82, 4.32, 4.03, 5.11, 8.41, 8.94, 9.51, 12.92, 14.55, 70.28]
+```
+
+```mermaid
+xychart-beta
   title "Aggregate Input Tokens: Uncached vs. Cached Across All 3 Arms (Thousands of Tokens)"
   x-axis ["Direct Uncached", "Direct Cached", "Empty Uncached", "Empty Cached", "Default Uncached", "Default Cached"]
   y-axis "Tokens (Thousands)" 0 --> 2500
@@ -82,15 +92,31 @@ xychart-beta
 
 *Legend for table & charts:* `D` = `direct_responses`, `E` = `copilot_empty`, `F` = `copilot_default`; `Prb` = Tool/Disk Probes, `Code` = Algorithms & Coding, `Dbg` = Debugging, `Math` = Math & Logic, `Dsn` = System Design, `Ext` = Data Extraction, `Fact` = Factual Q&A.
 
-| Category | Qs | Mean `in` (`D / E / F`) | Mean `out` (`D / E / F`) | Mean `reas` (`D / E / F`) | Mean `cached` (`D / E / F`) | `p50` `ms` (`D / E / F`) | Tool Calls (`D / E / F`) |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `tool_probe_disk_read` (Tool / Disk Probes) | 25 | 68.4 / 94.4 / 29,051.9 | 79.2 / 63.4 / 224.2 | 41.8 / 38.3 / 63.9 | 0 / 0 / 22,712 | 4095 / 3690 / 5959 | `0` / `0` / `21/25` (`28`) |
-| `algorithms_coding` (Algorithms & Coding) | 13 | 77.0 / 103.0 / 104,696.5 | 489.5 / 417.5 / 1054.9 | 251.2 / 200.4 / 270.2 | 0 / 0 / 91,592 | 5743 / 5167 / 5292 | `0` / `0` / `4/13` (`95`) |
-| `debugging` (Debugging) | 12 | 78.7 / 104.7 / 14,028.8 | 395.9 / 300.4 / 218.1 | 180.1 / 142.0 / 63.8 | 0 / 0 / 8,646 | 5679 / 5166 / 4785 | `0` / `0` / `0/12` (`0`) |
-| `math_logic` (Math & Logic) | 13 | 74.1 / 100.1 / 14,025.9 | 263.1 / 178.8 / 167.0 | 124.6 / 72.8 / 62.7 | 0 / 0 / 8,646 | 4730 / 4335 / 5229 | `0` / `0` / `0/13` (`0`) |
-| `system_design` (System Design) | 12 | 68.9 / 94.9 / 14,020.6 | 442.2 / 329.4 / 273.2 | 95.2 / 81.3 / 40.4 | 0 / 0 / 8,646 | 6520 / 5895 / 6558 | `0` / `0` / `0/12` (`0`) |
-| `data_extraction` (Data Extraction) | 12 | 113.5 / 139.5 / 14,064.2 | 52.9 / 50.6 / 54.8 | 18.8 / 16.8 / 20.5 | 0 / 0 / 8,646 | 3571 / 2961 / 3958 | `0` / `0` / `0/12` (`0`) |
-| `factual_qa` (Factual Q&A) | 13 | 72.7 / 98.7 / 14,023.5 | 82.5 / 83.5 / 66.3 | 8.8 / 15.9 / 0.0 | 0 / 0 / 8,646 | 3704 / 3415 / 3953 | `0` / `0` / `0/13` (`0`) |
+| Category | Qs | Mean `in` (`D / E / F`) | Mean `out` (`D / E / F`) | Mean `reas` (`D / E / F`) | Mean `cached` (`D / E / F`) | `p50` `ms` (`D / E / F`) | `p95` `ms` (`D / E / F`) | Tool Calls (`D / E / F`) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `tool_probe_disk_read` (Tool / Disk Probes) | 25 | 68.4 / 94.4 / 29,051.9 | 79.2 / 63.4 / 224.2 | 41.8 / 38.3 / 63.9 | 0 / 0 / 22,712 | 4095 / 3690 / 5959 | 5344 / 4594 / 7796 | `0` / `0` / `21/25` (`28`) |
+| `algorithms_coding` (Algorithms & Coding) | 13 | 77.0 / 103.0 / 104,696.5 | 489.5 / 417.5 / 1054.9 | 251.2 / 200.4 / 270.2 | 0 / 0 / 91,592 | 5743 / 5167 / 5292 | 11045 / 11223 / 56498 | `0` / `0` / `4/13` (`95`) |
+| `debugging` (Debugging) | 12 | 78.7 / 104.7 / 14,028.8 | 395.9 / 300.4 / 218.1 | 180.1 / 142.0 / 63.8 | 0 / 0 / 8,646 | 5679 / 5166 / 4785 | 8481 / 8288 / 7734 | `0` / `0` / `0/12` (`0`) |
+| `math_logic` (Math & Logic) | 13 | 74.1 / 100.1 / 14,025.9 | 263.1 / 178.8 / 167.0 | 124.6 / 72.8 / 62.7 | 0 / 0 / 8,646 | 4730 / 4335 / 5229 | 6801 / 4698 / 6279 | `0` / `0` / `0/13` (`0`) |
+| `system_design` (System Design) | 12 | 68.9 / 94.9 / 14,020.6 | 442.2 / 329.4 / 273.2 | 95.2 / 81.3 / 40.4 | 0 / 0 / 8,646 | 6520 / 5895 / 6558 | 8878 / 9194 / 8447 | `0` / `0` / `0/12` (`0`) |
+| `data_extraction` (Data Extraction) | 12 | 113.5 / 139.5 / 14,064.2 | 52.9 / 50.6 / 54.8 | 18.8 / 16.8 / 20.5 | 0 / 0 / 8,646 | 3571 / 2961 / 3958 | 3833 / 4196 / 5059 | `0` / `0` / `0/12` (`0`) |
+| `factual_qa` (Factual Q&A) | 13 | 72.7 / 98.7 / 14,023.5 | 82.5 / 83.5 / 66.3 | 8.8 / 15.9 / 0.0 | 0 / 0 / 8,646 | 3704 / 3415 / 3953 | 5131 / 4394 / 4420 | `0` / `0` / `0/13` (`0`) |
+
+```mermaid
+xychart-beta
+  title "Median Latency (p50 elapsed_ms) by Category: All 3 Arms (D=Direct, E=Empty, F=Default)"
+  x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
+  y-axis "Median Latency p50 (ms)" 0 --> 7200
+  bar [4095, 3690, 5959, 5743, 5167, 5292, 5679, 5166, 4785, 4730, 4335, 5229, 6520, 5895, 6558, 3571, 2961, 3958, 3704, 3415, 3953]
+```
+
+```mermaid
+xychart-beta
+  title "p95 Latency (elapsed_ms) by Category: All 3 Arms (D=Direct, E=Empty, F=Default)"
+  x-axis ["Prb D", "Prb E", "Prb F", "Code D", "Code E", "Code F", "Dbg D", "Dbg E", "Dbg F", "Math D", "Math E", "Math F", "Dsn D", "Dsn E", "Dsn F", "Ext D", "Ext E", "Ext F", "Fact D", "Fact E", "Fact F"]
+  y-axis "p95 Latency (ms)" 0 --> 60000
+  bar [5344, 4594, 7796, 11045, 11223, 56498, 8481, 8288, 7734, 6801, 4698, 6279, 8878, 9194, 8447, 3833, 4196, 5059, 5131, 4394, 4420]
+```
 
 ```mermaid
 xychart-beta
@@ -182,6 +208,8 @@ flowchart TB
 | Multi-Turn Tool Result Context | `0` tok (strict 1-round) | `0` tok (strict 1-round) | Re-sends growing context per tool step (`28,125`–`60,611` in probes; `233,991`–`404,559` in coding loops) |
 | Prompt Caching (`cached_tokens`) | `0` (`< 1,024` tok prefix) | `0` (`< 1,024` tok prefix) | `8,646` on every 1-turn call; `22,649`–`367,274` on multi-turn calls (`77.6%` overall) |
 | Observed `Q001` Total `input_tokens` | **`78`** | **`104`** (`+26`) | **`14,027`** (`8,646` cached) |
+
+> **System-prompt parity vs. user-message prefix:** As noted in Section 1, the `29` system-prompt tokens on `direct_responses` and `copilot_empty` come strictly from the benchmark script's caller-supplied `SYSTEM_PROMPT` (`--system-prompt` defaults to `None` in `src/empty_mode_eval/cli.py` and `DirectResponsesProvider`). Because `copilot_empty` replaces Copilot's default system prompt (`0` extra system tokens) and binds an empty `ToolSet()` (`0` tool tokens), `100%` of its `+26` input-token overhead comes from Copilot's `<current_datetime>...</current_datetime>\n\n` prefix prepended to `UserMessageData.transformed_content`.
 
 ## 5. Isolation Verification & Positive Tool-Use Control (`Q001`–`Q025` + Coding Side Effects)
 
