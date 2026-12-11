@@ -91,8 +91,6 @@ flowchart LR
 
 ![Mean Input Tokens by Category: All 3 Arms](assets/3way-100q-2026-12-10/category-input-tokens-all.svg)
 
-![Mean Input Tokens by Category: 1-Round Parity Zoom (Direct vs. Empty)](assets/3way-100q-2026-12-10/category-input-tokens-parity.svg)
-
 ![Mean Cached Tokens by Category](assets/3way-100q-2026-12-10/category-cached-tokens.svg)
 
 ![Mean Output Tokens by Category](assets/3way-100q-2026-12-10/category-output-tokens.svg)
